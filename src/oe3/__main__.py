@@ -12,12 +12,24 @@
 8. Gráficas, análisis exploratorio (reports/descriptores.csv y variables.md), diagnóstico de
    residuos (reports/residuos.md), curva de aprendizaje e informe:
    reports/figuras/*.png y reports/informe_preanalisis.html.
+9. Protocolo: docs/protocolo.md (valores leídos de config.yaml).
 
 Una versión nueva de la línea base solo entra con
 ``uv run python -m oe3.registry proponer --hasta AAAA-MM-DD --motivo "texto"``.
 """
 
-from oe3 import baseline, clean, deteccion, enpi, evaluate, informe, potencia, suficiencia, triggers
+from oe3 import (
+    baseline,
+    clean,
+    deteccion,
+    enpi,
+    evaluate,
+    informe,
+    potencia,
+    protocolo,
+    suficiencia,
+    triggers,
+)
 
 
 def main():
@@ -38,6 +50,8 @@ def main():
     potencia.main()
     print("== 8. Gráficas e informe")
     salida = informe.main(lb, info)
+    print("== 9. Protocolo")
+    protocolo.main()
     print(f"\nInforme del pre-análisis: {salida}")
 
 

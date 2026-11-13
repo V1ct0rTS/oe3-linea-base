@@ -3,5 +3,5 @@ inicio_utc,fin_utc,tipo,descripcion,accion
 2026-11-11T20:25:00Z,2026-11-11T21:11:00Z,corte_comunicacion,"Serie de cortes de 1 a 11 min",marcar
 2026-11-12T15:19:00Z,2026-11-12T15:32:00Z,mantenimiento_red,"Traslado del router cerca del ESP32; dos reinicios",marcar
 2026-11-12T15:29:26Z,,cambio_intervalo,"Intervalo de 5 s a 2 s; los máximos de potencia no son comparables antes y después",nota
-2026-11-13T03:36:00Z,2026-11-13T04:46:00Z,hueco_datos,"Hueco de 70 min, causa por confirmar. El contador A+C avanzó 0,20 kWh frente a 15,6 kWh esperados con la potencia de la hora anterior; ARMSTRONG-001 y SHELLY-001 reiniciaron (uptime 180 s y ~150 s): apunta a falta de energía",marcar
+2026-11-13T03:36:00Z,2026-11-13T04:46:00Z,corte_energia,"Corte de energía en el tablero del 12 nov, 22:36 a 23:46 hora local (confirmado). El contador A+C avanzó 0,20 kWh frente a 15,6 kWh esperados con la potencia de la hora anterior; ARMSTRONG-001 y SHELLY-001 reiniciaron (uptime 180 s y ~150 s)",marcar
 2026-11-13T10:53:00Z,2026-11-13T11:02:00Z,reinicio_power_on,"Reinicio por power_on. El contador A+C avanzó 0,21 kWh frente a 0,92 kWh esperados; SHELLY-001 también reinició: apunta a falta de energía de ~6 min",marcar

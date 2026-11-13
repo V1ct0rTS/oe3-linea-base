@@ -1,0 +1,154 @@
+# Protocolo del análisis (T43)
+
+Generado por `uv run python -m oe3.protocolo` a partir de `config.yaml` (2026-11-13). No editar a mano: los valores se actualizan solos.
+
+## 1. Objetivo y frontera
+
+Construir y mantener una línea base dinámica del consumo eléctrico y calcular indicadores de desempeño energético (EnPI), con un procedimiento reproducible e integrado a Armstrong Platform, según ISO 50006, ASHRAE Guideline 14 y el Anexo de la Circular 088 de 2023.
+
+**Frontera:** el tablero completo del sitio medido por ARMSTRONG-001, con 2 conductores (A, C); la fase B está deshabilitada. El uso significativo son los aires acondicionados de 24 000 BTU/h a 220 V (cinco de habitaciones con horario y uno de gimnasio esporádico).
+
+## 2. Datos y depuración
+
+Datos guardados en UTC; conversión a America/Bogota en un solo lugar. Día operativo desde las 06:00. Periodo de análisis: 2026-11-07 a 2026-11-21; resolución 1h. Los crudos no se modifican y se registran con su sha256 en `data/raw/MANIFEST.csv`. Las reglas de depuración, su orden, su justificación y sus parámetros están en `docs/procedimiento_depuracion.md`; las columnas, en `docs/diccionario_datos.md`.
+
+Una hora es utilizable si no tiene evento, no está reconstruida, su cobertura es ≥ 0.9 y su fracción de lecturas saturadas es ≤ 1.0; los atípicos son informativos. Un día es válido con ≥ 20 horas utilizables.
+
+## 3. Variables candidatas y regla de inclusión
+
+Calendario: hora local, tipo de día (laborable; finde = sábado, domingo y festivos de Colombia, evaluado sobre el día operativo) y ventana de los aires (laborable: 20:00–03:00, 12:00–14:00; finde: 20:00–05:00, 12:00–14:00). Clima: temp_c y punto_rocio_c (Open-Meteo, valor de la hora = promedio de h y h+1). La evidencia y la decisión de cada variable están en `reports/variables.md`.
+
+**Regla de inclusión del clima:** un modelo con clima (M1, M2) solo es candidato si temp_c o punto_rocio_c son significativas en la regresión de los residuos de M0 sobre el clima descontado del calendario, con OLS y con errores robustos a la autocorrelación (HAC), α = 0.05, y si no empeora fuera de muestra más de 2 puntos de CV(RMSE) frente al mejor modelo sin clima.
+
+## 4. Modelos candidatos y entradas permitidas
+
+Solo entradas exógenas (calendario, horario establecido y clima): **nada de rezagos del consumo ni variables eléctricas del mismo medidor**.
+
+- **M0:** promedio de la energía horaria por hora × tipo de día.
+- **M1:** OLS con hora × tipo de día y temp_c y punto_rocio_c solo dentro de la ventana de los aires.
+- **M2:** gradient boosting (HistGradientBoostingRegressor) con las mismas entradas que M1; hiperparámetros elegidos en una rejilla pequeña validando con el último día del entrenamiento de cada pliegue, nunca con el día de prueba; semilla 42.
+
+Una combinación hora × tipo de día no vista en el entrenamiento queda sin predicción (no se rellena) y se cuenta.
+
+## 5. Validación y suficiencia
+
+Validación por origen móvil (origen_movil) por día operativo: entrenamiento con todos los días anteriores (al menos 7), prueba con los 1 días siguientes; solo horas utilizables. Suficiencia (`reports/suficiencia.md`): días utilizables por tipo, completitud, pliegues posibles, cobertura del rango de temperatura y franjas con al menos 4 observaciones (para pasar de hora × tipo de día a hora de la semana). Sin pliegues, solo M0 es defendible.
+
+## 6. Métricas y convenciones
+
+- CV(RMSE) y NMBE según ASHRAE Guideline 14, en %, con **n − p** en el denominador (p = 0 fuera de muestra; en M2, sin corrección por p dentro de la muestra, indicado en la matriz).
+- **NMBE positivo = el modelo subestima** (observado mayor que esperado).
+- Residuos: rho1, Durbin-Watson, Ljung-Box (24 rezagos) y n efectivo = n(1 − ρ₁)/(1 + ρ₁). Con huecos, las sumas de pares se escalan por (n − k)/(pares válidos), **corrección de ρ₁ y DW por huecos**; sin huecos son las fórmulas habituales.
+
+## 7. Regla de selección
+
+Entre los modelos con pliegues válidos (y que cumplen la regla del clima), el más simple según M0 < M1 < M2 cuyo CV(RMSE) medio de prueba no supere al mejor en más de 2 puntos. Sin pliegues válidos, M0.
+
+## 8. Línea base, CUSUM, episodios y EnPI
+
+- **Periodos:** la primera versión entrena con los días 2026-11-07 a 2026-11-11; el reporte empieza el día operativo siguiente; los días anteriores son "previo".
+- **Banda:** |desviación horaria| > 3 × desviación estándar de los residuos de entrenamiento.
+- **CUSUM diario:** tabular de dos lados sobre la desviación diaria de las horas utilizables, solo días con ≥ 20 horas; k = 0.5 σ, h = 5 σ, con σ de las desviaciones diarias fuera de muestra de los pliegues si hay ≥ 5 pliegues (si no, del entrenamiento, subestimada, y el informe lo avisa).
+- **Episodios:** días consecutivos en alarma del mismo lado; una alerta por episodio; abierto hasta que un evento factor_estatico, cambio_operativo o explicacion de `eventos.csv` cubra sus fechas. El CUSUM vuelve a 0 desde ese evento o al aceptar una versión nueva.
+- **EnPI diario:** energía medida y esperada en las horas con predicción, índice observado/esperado y desviación acumulada con la misma regla que el CUSUM; un día es completo si tiene 24 horas utilizables con predicción.
+
+## 9. Disparadores y acciones (Anexo de la Circular 088 de 2023)
+
+| disparador | criterio | acción |
+|---|---|---|
+| sesgo sostenido | episodio del CUSUM | investigar causa |
+| pérdida de ajuste | CV(RMSE) > 30 % o |NMBE| > 10 % en los últimos 7 días | revisar datos |
+| fuera de rango del clima | > 20% de horas del reporte fuera del 90–110 % del rango de entrenamiento | actualización |
+| factor estático | evento factor_estatico (cambio permanente) | actualización |
+| cambio operativo | evento cambio_operativo (cambio temporal) | ajuste |
+| revisión programada | cada 14 días de datos utilizables | actualización (evaluar una candidata) |
+
+**Ajuste:** cambio temporal u operativo dentro de la frontera. **Actualización:** nueva línea base por un cambio permanente de infraestructura, uso u ocupación, o de la forma de medición. **Ninguna alerta reentrena el modelo por sí sola.**
+
+## 10. Registro de versiones y regla de reemplazo
+
+`reports/versiones_lb.csv` registra cada versión (modelo, periodo, sha256 del dataset, métricas, σ y su origen, estado y motivo). El flujo predice con la versión vigente sin reentrenar. Una candidata (`uv run python -m oe3.registry proponer --hasta AAAA-MM-DD --motivo "..."`) se entrena con el periodo extendido y se acepta solo si (1) su CV(RMSE) fuera de muestra en los días añadidos (origen móvil) no es peor que el de la vigente y (2) esos días no tienen episodios abiertos. `--simular` evalúa sin escribir; `reiniciar` archiva el registro.
+
+## 11. Limitaciones conocidas
+
+- **Saturación del PZEM-004T** por encima de 100 A al mediodía laborable: subestima la corriente ~1–3 % (hasta ~11 % en el pico) frente al canal C del SHELLY-001; esas horas se usan (marca informativa).
+- **Clima de modelo**, no medido: punto de malla de Open-Meteo a ~3,5 km del sitio.
+- **Ventana de noviembre y diciembre sin cambio de temporada:** la línea base no cubre otras condiciones climáticas; el rango de aplicabilidad lo marca.
+- **Sigma estimada con pocos días:** mientras haya menos de 5 pliegues, σ sale del entrenamiento y está subestimada; la prueba de detección es optimista.
+- El ciclo semanal tiene 1 o 2 repeticiones: el calendario se modela como laborable o finde, no por día de la semana.
+
+## 12. Resultado frente a prueba del flujo
+
+**Es un resultado** una ejecución de `uv run python -m oe3` con `config.yaml` tal cual, con los crudos registrados en `data/raw/MANIFEST.csv`, con este protocolo congelado en una etiqueta de Git y con al menos 5 pliegues de validación.
+
+**Es una prueba del flujo** cualquier ejecución con parámetros sobrescritos (por ejemplo, `--ventana-inicial`), sin pliegues suficientes o con un protocolo no congelado. Los reportes de una prueba del flujo lo dicen en su encabezado y sus cifras no se citan como resultado.
+
+## 13. Parámetros de config.yaml
+
+Estado: **justificado** (hay una justificación escrita, citada), **tentativo** (evidencia parcial o valor provisional) o **por justificar** (sin justificación escrita).
+
+| parámetro | valor | estado | justificación |
+|---|---|---|---|
+| `proyecto.nombre` | oe3-linea-base | justificado | Identificador del repositorio (README.md). |
+| `proyecto.semilla` | 42 | justificado | Reproducibilidad: semilla fija en todo lo aleatorio (README.md, Convenciones). El valor es convencional. |
+| `sitio.medidor` | ARMSTRONG-001 | justificado | Medidor del tablero completo (CLAUDE.md, Datos). |
+| `sitio.zona_horaria` | America/Bogota | justificado | Hora local del sitio; datos en UTC con una sola conversión (CLAUDE.md, Convenciones). |
+| `sitio.inicio_dia_operativo` | 06:00 | justificado | La madrugada pertenece al día en que empezó la noche (CLAUDE.md; docs/procedimiento_depuracion.md, regla 12). |
+| `sitio.conductores` | [a, c] | justificado | El tablero tiene dos conductores, A y C; la fase B está deshabilitada (CLAUDE.md, Datos). |
+| `sitio.latitud` | 10.9818 | justificado | Coordenadas del sitio; el punto de malla de Open-Meteo queda a ~3,5 km (data/raw/MANIFEST.csv). |
+| `sitio.longitud` | -74.7853 | justificado | Ídem. |
+| `datos.crudos` | data/raw | justificado | Estructura del repositorio (README.md). |
+| `datos.procesados` | data/processed | justificado | Estructura del repositorio (README.md). |
+| `datos.externos` | data/external | justificado | Estructura del repositorio (README.md). |
+| `datos.inicio` | 2026-11-07 | justificado | Primer día operativo completo: el 6 nov tiene 12 horas (reports/calidad_dataset.md). |
+| `datos.fin` | 2026-11-21 | justificado | Corte del pre-análisis (T42): fecha del ensayo (docs/ensayo_21nov.md). |
+| `datos.resolucion` | 1h | justificado | Rejilla horaria (docs/procedimiento_depuracion.md, regla 7). |
+| `horario.laborable.noche` | [20:00, 03:00] | tentativo | Horario establecido de los aires (T06); la hora de apagado está por confirmar (config.yaml). Los atípicos a las 03:00 sugieren variación en el apagado (reports/calidad_dataset.md). |
+| `horario.laborable.mediodia` | [12:00, 14:00] | tentativo | Horario establecido (T06), por confirmar (config.yaml). |
+| `horario.finde.noche` | [20:00, 05:00] | tentativo | Horario establecido (T06); sin confirmación escrita. |
+| `horario.finde.mediodia` | [12:00, 14:00] | tentativo | Franja variable (config.yaml). |
+| `calidad.cobertura_min_hora` | 0.9 | justificado | Sensibilidad y justificación en reports/umbrales_calidad.md. |
+| `calidad.corriente_max_sensor_a` | 100 | justificado | Rango del PZEM-004T (CLAUDE.md; docs/diccionario_datos.md). |
+| `calidad.frac_max_sobre_rango` | 1.0 | justificado | Excluir las horas saturadas dejaría la línea base sin el mediodía laborable (docs/diccionario_datos.md, limitación). |
+| `calidad.potencia_max_kw` | 35 | tentativo | Tope por encima de la máxima observada (22,2 kW, config.yaml); no hay un dato de capacidad del tablero que lo respalde. |
+| `calidad.margen_salto_wh` | 20 | tentativo | Resolución del contador (1 Wh por conductor) y desfase de marcas (config.yaml); sin análisis de sensibilidad. |
+| `calidad.distancia_max_frontera_min` | 5 | por justificar | — |
+| `calidad.factor_cobertura_intervalo` | 1.5 | por justificar | — |
+| `calidad.hampel_k` | 3 | justificado | Valor habitual del filtro de Hampel; con la variante usada, 0,4 % de falsas alarmas simuladas (docs/procedimiento_depuracion.md, regla 13, y docstring de clean.marcar_atipicos). |
+| `calidad.hampel_n_min` | 4 | justificado | Con 4 horas por grupo se detecta un pico de 5 σ el 84 % de las veces en simulación (docstring de clean.marcar_atipicos). |
+| `calidad.excluir_atipicos` | False | justificado | Puede haber picos reales; los atípicos encontrados caen en transiciones del horario (reports/calidad_dataset.md). |
+| `suficiencia.obs_min_por_franja` | 4 | por justificar | — |
+| `validacion.esquema` | origen_movil | justificado | Series temporales: cada pliegue entrena solo con días anteriores al de prueba (reports/matriz_modelos.md). |
+| `validacion.ventana_inicial_dias` | 7 | por justificar | — |
+| `validacion.horizonte_dias` | 1 | por justificar | — |
+| `seleccion.tolerancia_cvrmse_pp` | 2 | por justificar | — |
+| `seleccion.orden_complejidad` | [M0, M1, M2] | justificado | M2 no tiene un número de parámetros comparable; el orden reemplaza a p (reports/seleccion_modelo.md). |
+| `seleccion.regla_clima.exigir_significancia` | True | justificado | Criterio de significancia de ISO 50006 y del Anexo de la Circular 088 de 2023 (reports/variables.md, reports/seleccion_modelo.md). |
+| `seleccion.regla_clima.modelos_con_clima` | [M1, M2] | justificado | M1 y M2 usan temp_c y punto_rocio_c (reports/seleccion_modelo.md). |
+| `linea_base.entrenamiento_inicio` | 2026-11-07 | justificado | Igual a datos.inicio, primer día completo (reports/calidad_dataset.md). |
+| `linea_base.entrenamiento_fin` | 2026-11-11 | tentativo | Fijado para tener un periodo de reporte; se ajusta en el ensayo (docs/ensayo_21nov.md). |
+| `linea_base.umbral_sigma` | 3 | por justificar | — |
+| `disparadores.cusum_k_sigma` | 0.5 | tentativo | Evidencia provisional en reports/deteccion.csv, con sigma estimada dentro de muestra (subestimada). |
+| `disparadores.cusum_h_sigma` | 5 | tentativo | Ídem. |
+| `disparadores.ventana_dias` | 7 | por justificar | — |
+| `disparadores.cv_rmse_max_pct` | 30 | por justificar | — |
+| `disparadores.nmbe_max_pct` | 10 | por justificar | — |
+| `disparadores.frac_fuera_rango_max` | 0.2 | por justificar | — |
+| `disparadores.revision_programada_dias` | 14 | por justificar | — |
+| `disparadores.horas_min_dia` | 20 | justificado | Justificación en reports/umbrales_calidad.md. |
+| `disparadores.pliegues_min_sigma` | 5 | por justificar | — |
+| `deteccion.magnitudes_pct` | [5, 10, 20] | por justificar | — |
+| `deteccion.dia_escalon` | 3 | por justificar | — |
+| `deteccion.dias_simulados` | 14 | por justificar | — |
+| `deteccion.repeticiones` | 500 | por justificar | — |
+| `exploratorio.percentil_carga_base` | 5 | por justificar | — |
+| `exploratorio.alfa` | 0.05 | justificado | Criterio de significancia de ISO 50006 y del Anexo de la Circular 088 de 2023 (reports/variables.md). |
+| `exploratorio.r2_max_identificable` | 0.8 | por justificar | — |
+| `potencia.potencia_estadistica` | 0.8 | por justificar | — |
+| `potencia.fecha_corte` | 2026-12-10 | por justificar | — |
+| `clima.fuente` | open-meteo | justificado | Descargas de Open-Meteo registradas en data/raw/MANIFEST.csv (T07). |
+| `clima.zona_horaria_descarga` | GMT | justificado | Mismo formato que la descarga manual; los datos se guardan en UTC (docs/procedimiento_depuracion.md, regla 14). |
+| `clima.inicio` | 2026-11-06 | justificado | Primer día con datos del medidor, 6 nov (reports/calidad_dataset.md). |
+| `clima.variables` | [temperature_2m, relative_humidity_2m, apparent_temperature, dew_point_2m] | justificado | Las cuatro variables de la descarga manual; solo temp_c y punto_rocio_c son candidatas (reports/variables.md). |
+
+**Por justificar (21):** `calidad.distancia_max_frontera_min`, `calidad.factor_cobertura_intervalo`, `suficiencia.obs_min_por_franja`, `validacion.ventana_inicial_dias`, `validacion.horizonte_dias`, `seleccion.tolerancia_cvrmse_pp`, `linea_base.umbral_sigma`, `disparadores.ventana_dias`, `disparadores.cv_rmse_max_pct`, `disparadores.nmbe_max_pct`, `disparadores.frac_fuera_rango_max`, `disparadores.revision_programada_dias`, `disparadores.pliegues_min_sigma`, `deteccion.magnitudes_pct`, `deteccion.dia_escalon`, `deteccion.dias_simulados`, `deteccion.repeticiones`, `exploratorio.percentil_carga_base`, `exploratorio.r2_max_identificable`, `potencia.potencia_estadistica`, `potencia.fecha_corte`.

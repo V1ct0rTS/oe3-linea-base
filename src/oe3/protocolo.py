@@ -1,0 +1,330 @@
+"""Protocolo del análisis (T43): genera docs/protocolo.md.
+
+El texto fijo está aquí y los valores se leen de config.yaml cada vez, para que el protocolo no
+quede desactualizado. La tabla de parámetros incluye TODAS las claves de config.yaml: las que no
+tienen una justificación registrada en JUSTIFICACIONES aparecen como "por justificar".
+
+Ejecutar ``uv run python -m oe3.protocolo``.
+"""
+
+from datetime import date
+
+from oe3.config import RAIZ, cargar_config
+
+JUSTIFICADO, TENTATIVO, POR_JUSTIFICAR = "justificado", "tentativo", "por justificar"
+
+# clave → (estado, justificación con su fuente). Solo justificaciones escritas en el
+# repositorio (docs/, reports/, README.md, CLAUDE.md, data/raw/MANIFEST.csv); si no la hay, la
+# clave no va aquí y queda "por justificar".
+JUSTIFICACIONES = {
+    "proyecto.nombre": (JUSTIFICADO, "Identificador del repositorio (README.md)."),
+    "proyecto.semilla": (JUSTIFICADO, ("Reproducibilidad: semilla fija en todo lo aleatorio "
+                         "(README.md, Convenciones). El valor es convencional.")),
+    "sitio.medidor": (JUSTIFICADO, "Medidor del tablero completo (CLAUDE.md, Datos)."),
+    "sitio.zona_horaria": (JUSTIFICADO, ("Hora local del sitio; datos en UTC con una sola "
+                           "conversión (CLAUDE.md, Convenciones).")),
+    "sitio.inicio_dia_operativo": (JUSTIFICADO, ("La madrugada pertenece al día en que empezó la "
+                                   "noche (CLAUDE.md; docs/procedimiento_depuracion.md, regla 12).")),
+    "sitio.conductores": (JUSTIFICADO, ("El tablero tiene dos conductores, A y C; la fase B está "
+                          "deshabilitada (CLAUDE.md, Datos).")),
+    "sitio.latitud": (JUSTIFICADO, ("Coordenadas del sitio; el punto de malla de Open-Meteo queda "
+                      "a ~3,5 km (data/raw/MANIFEST.csv).")),
+    "sitio.longitud": (JUSTIFICADO, "Ídem."),
+    "datos.crudos": (JUSTIFICADO, "Estructura del repositorio (README.md)."),
+    "datos.procesados": (JUSTIFICADO, "Estructura del repositorio (README.md)."),
+    "datos.externos": (JUSTIFICADO, "Estructura del repositorio (README.md)."),
+    "datos.inicio": (JUSTIFICADO, ("Primer día operativo completo: el 6 nov tiene 12 horas "
+                     "(reports/calidad_dataset.md).")),
+    "datos.fin": (JUSTIFICADO, ("Corte del pre-análisis (T42): fecha del ensayo "
+                  "(docs/ensayo_21nov.md).")),
+    "datos.resolucion": (JUSTIFICADO, "Rejilla horaria (docs/procedimiento_depuracion.md, regla 7)."),
+    "horario.laborable.noche": (TENTATIVO, ("Horario establecido de los aires (T06); la hora de "
+                                "apagado está por confirmar (config.yaml). Los atípicos a las 03:00 "
+                                "sugieren variación en el apagado (reports/calidad_dataset.md).")),
+    "horario.laborable.mediodia": (TENTATIVO, ("Horario establecido (T06), por confirmar "
+                                   "(config.yaml).")),
+    "horario.finde.noche": (TENTATIVO, "Horario establecido (T06); sin confirmación escrita."),
+    "horario.finde.mediodia": (TENTATIVO, "Franja variable (config.yaml)."),
+    "calidad.cobertura_min_hora": (JUSTIFICADO, ("Sensibilidad y justificación en "
+                                   "reports/umbrales_calidad.md.")),
+    "calidad.corriente_max_sensor_a": (JUSTIFICADO, ("Rango del PZEM-004T (CLAUDE.md; "
+                                       "docs/diccionario_datos.md).")),
+    "calidad.frac_max_sobre_rango": (JUSTIFICADO, ("Excluir las horas saturadas dejaría la línea "
+                                     "base sin el mediodía laborable (docs/diccionario_datos.md, "
+                                     "limitación).")),
+    "calidad.potencia_max_kw": (TENTATIVO, ("Tope por encima de la máxima observada (22,2 kW, "
+                                "config.yaml); no hay un dato de capacidad del tablero que lo "
+                                "respalde.")),
+    "calidad.margen_salto_wh": (TENTATIVO, ("Resolución del contador (1 Wh por conductor) y desfase "
+                                "de marcas (config.yaml); sin análisis de sensibilidad.")),
+    "calidad.hampel_k": (JUSTIFICADO, ("Valor habitual del filtro de Hampel; con la variante usada, "
+                         "0,4 % de falsas alarmas simuladas (docs/procedimiento_depuracion.md, "
+                         "regla 13, y docstring de clean.marcar_atipicos).")),
+    "calidad.hampel_n_min": (JUSTIFICADO, ("Con 4 horas por grupo se detecta un pico de 5 σ el 84 % "
+                             "de las veces en simulación (docstring de clean.marcar_atipicos).")),
+    "calidad.excluir_atipicos": (JUSTIFICADO, ("Puede haber picos reales; los atípicos encontrados "
+                                 "caen en transiciones del horario (reports/calidad_dataset.md).")),
+    "validacion.esquema": (JUSTIFICADO, ("Series temporales: cada pliegue entrena solo con días "
+                           "anteriores al de prueba (reports/matriz_modelos.md).")),
+    "seleccion.orden_complejidad": (JUSTIFICADO, ("M2 no tiene un número de parámetros comparable; "
+                                    "el orden reemplaza a p (reports/seleccion_modelo.md).")),
+    "seleccion.regla_clima.exigir_significancia": (JUSTIFICADO, ("Criterio de significancia de "
+                                                   "ISO 50006 y del Anexo de la Circular 088 de "
+                                                   "2023 (reports/variables.md, "
+                                                   "reports/seleccion_modelo.md).")),
+    "seleccion.regla_clima.modelos_con_clima": (JUSTIFICADO, ("M1 y M2 usan temp_c y "
+                                                "punto_rocio_c (reports/seleccion_modelo.md).")),
+    "linea_base.entrenamiento_inicio": (JUSTIFICADO, ("Igual a datos.inicio, primer día completo "
+                                        "(reports/calidad_dataset.md).")),
+    "linea_base.entrenamiento_fin": (TENTATIVO, ("Fijado para tener un periodo de reporte; se "
+                                     "ajusta en el ensayo (docs/ensayo_21nov.md).")),
+    "disparadores.cusum_k_sigma": (TENTATIVO, ("Evidencia provisional en reports/deteccion.csv, "
+                                   "con sigma estimada dentro de muestra (subestimada).")),
+    "disparadores.cusum_h_sigma": (TENTATIVO, "Ídem."),
+    "disparadores.horas_min_dia": (JUSTIFICADO, "Justificación en reports/umbrales_calidad.md."),
+    "exploratorio.alfa": (JUSTIFICADO, ("Criterio de significancia de ISO 50006 y del Anexo de la "
+                          "Circular 088 de 2023 (reports/variables.md).")),
+    "clima.fuente": (JUSTIFICADO, ("Descargas de Open-Meteo registradas en data/raw/MANIFEST.csv "
+                     "(T07).")),
+    "clima.zona_horaria_descarga": (JUSTIFICADO, ("Mismo formato que la descarga manual; los datos "
+                                    "se guardan en UTC (docs/procedimiento_depuracion.md, regla 14).")),
+    "clima.inicio": (JUSTIFICADO, ("Primer día con datos del medidor, 6 nov "
+                     "(reports/calidad_dataset.md).")),
+    "clima.variables": (JUSTIFICADO, ("Las cuatro variables de la descarga manual; solo temp_c y "
+                        "punto_rocio_c son candidatas (reports/variables.md).")),
+}
+
+
+def aplanar(cfg: dict, prefijo: str = "") -> dict:
+    """{"a.b.c": valor} con todas las hojas de config.yaml (las listas son valores)."""
+    plano = {}
+    for k, v in cfg.items():
+        clave = f"{prefijo}{k}"
+        if isinstance(v, dict):
+            plano.update(aplanar(v, clave + "."))
+        else:
+            plano[clave] = v
+    return plano
+
+
+def tabla_parametros(cfg: dict) -> list[dict]:
+    filas = []
+    for clave, valor in aplanar(cfg).items():
+        estado, justif = JUSTIFICACIONES.get(clave, (POR_JUSTIFICAR, "—"))
+        filas.append({"clave": clave, "valor": valor, "estado": estado, "justificacion": justif})
+    return filas
+
+
+def _v(valor) -> str:
+    if isinstance(valor, list):
+        return "[" + ", ".join(str(x) for x in valor) + "]"
+    return str(valor)
+
+
+def generar(cfg: dict) -> str:
+    """Texto del protocolo en Markdown."""
+    s, d, c, h = cfg["sitio"], cfg["datos"], cfg["calidad"], cfg["horario"]
+    v, sel, lb, dp = cfg["validacion"], cfg["seleccion"], cfg["linea_base"], cfg["disparadores"]
+    ex, su = cfg["exploratorio"], cfg["suficiencia"]
+    filas = tabla_parametros(cfg)
+    por_justificar = [f["clave"] for f in filas if f["estado"] == POR_JUSTIFICAR]
+    franjas = "; ".join(f"{t}: {', '.join(f'{a}–{b}' for a, b in fr.values())}"
+                        for t, fr in h.items())
+
+    lineas = [
+        "# Protocolo del análisis (T43)",
+        "",
+        ("Generado por `uv run python -m oe3.protocolo` a partir de `config.yaml` "
+        f"({date.today():%Y-%m-%d}). No editar a mano: los valores se actualizan solos."),
+        "",
+        "## 1. Objetivo y frontera",
+        "",
+        ("Construir y mantener una línea base dinámica del consumo eléctrico y calcular indicadores "
+        "de desempeño energético (EnPI), con un procedimiento reproducible e integrado a Armstrong "
+        "Platform, según ISO 50006, ASHRAE Guideline 14 y el Anexo de la Circular 088 de 2023."),
+        "",
+        (f"**Frontera:** el tablero completo del sitio medido por {s['medidor']}, con "
+        f"{len(s['conductores'])} conductores ({', '.join(c_.upper() for c_ in s['conductores'])}); "
+        "la fase B está deshabilitada. El uso significativo son los aires acondicionados de "
+        "24 000 BTU/h a 220 V (cinco de habitaciones con horario y uno de gimnasio esporádico)."),
+        "",
+        "## 2. Datos y depuración",
+        "",
+        (f"Datos guardados en UTC; conversión a {s['zona_horaria']} en un solo lugar. Día "
+        f"operativo desde las {s['inicio_dia_operativo']}. Periodo de análisis: {d['inicio']} a "
+        f"{d['fin']}; resolución {d['resolucion']}. Los crudos no se modifican y se registran con "
+        "su sha256 en `data/raw/MANIFEST.csv`. Las reglas de depuración, su orden, su justificación "
+        "y sus parámetros están en `docs/procedimiento_depuracion.md`; las columnas, en "
+        "`docs/diccionario_datos.md`."),
+        "",
+        f"Una hora es utilizable si no tiene evento, no está reconstruida, su cobertura es "
+        f"≥ {c['cobertura_min_hora']} y su fracción de lecturas saturadas es "
+        f"≤ {c['frac_max_sobre_rango']}"
+        + (", y no es atípica." if c.get("excluir_atipicos") else
+           "; los atípicos son informativos.")
+        + f" Un día es válido con ≥ {dp['horas_min_dia']} horas utilizables.",
+        "",
+        "## 3. Variables candidatas y regla de inclusión",
+        "",
+        ("Calendario: hora local, tipo de día (laborable; finde = sábado, domingo y festivos de "
+        f"Colombia, evaluado sobre el día operativo) y ventana de los aires ({franjas}). Clima: "
+        "temp_c y punto_rocio_c (Open-Meteo, valor de la hora = promedio de h y h+1). La evidencia "
+        "y la decisión de cada variable están en `reports/variables.md`."),
+        "",
+        "**Regla de inclusión del clima:** "
+        + ("un modelo con clima (" + ", ".join(sel["regla_clima"]["modelos_con_clima"]) + ") solo "
+           "es candidato si temp_c o punto_rocio_c son significativas en la regresión de los "
+           "residuos de M0 sobre el clima descontado del calendario, con OLS y con errores "
+           f"robustos a la autocorrelación (HAC), α = {ex['alfa']}, y si no empeora fuera de "
+           f"muestra más de {sel['tolerancia_cvrmse_pp']} puntos de CV(RMSE) frente al mejor "
+           "modelo sin clima." if sel.get("regla_clima", {}).get("exigir_significancia") else
+           "no se exige significancia."),
+        "",
+        "## 4. Modelos candidatos y entradas permitidas",
+        "",
+        ("Solo entradas exógenas (calendario, horario establecido y clima): **nada de rezagos del "
+        "consumo ni variables eléctricas del mismo medidor**."),
+        "",
+        "- **M0:** promedio de la energía horaria por hora × tipo de día.",
+        ("- **M1:** OLS con hora × tipo de día y temp_c y punto_rocio_c solo dentro de la ventana "
+        "de los aires."),
+        ("- **M2:** gradient boosting (HistGradientBoostingRegressor) con las mismas entradas que "
+        "M1; hiperparámetros elegidos en una rejilla pequeña validando con el último día del "
+        f"entrenamiento de cada pliegue, nunca con el día de prueba; semilla "
+        f"{cfg['proyecto']['semilla']}."),
+        "",
+        ("Una combinación hora × tipo de día no vista en el entrenamiento queda sin predicción "
+        "(no se rellena) y se cuenta."),
+        "",
+        "## 5. Validación y suficiencia",
+        "",
+        (f"Validación por origen móvil ({v['esquema']}) por día operativo: entrenamiento con todos "
+        f"los días anteriores (al menos {v['ventana_inicial_dias']}), prueba con los "
+        f"{v['horizonte_dias']} días siguientes; solo horas utilizables. Suficiencia "
+        "(`reports/suficiencia.md`): días utilizables por tipo, completitud, pliegues posibles, "
+        "cobertura del rango de temperatura y franjas con al menos "
+        f"{su['obs_min_por_franja']} observaciones (para pasar de hora × tipo de día a hora de la "
+        "semana). Sin pliegues, solo M0 es defendible."),
+        "",
+        "## 6. Métricas y convenciones",
+        "",
+        ("- CV(RMSE) y NMBE según ASHRAE Guideline 14, en %, con **n − p** en el denominador (p = 0 "
+        "fuera de muestra; en M2, sin corrección por p dentro de la muestra, indicado en la "
+        "matriz)."),
+        "- **NMBE positivo = el modelo subestima** (observado mayor que esperado).",
+        ("- Residuos: rho1, Durbin-Watson, Ljung-Box (24 rezagos) y n efectivo = "
+        "n(1 − ρ₁)/(1 + ρ₁). Con huecos, las sumas de pares se escalan por (n − k)/(pares "
+        "válidos), **corrección de ρ₁ y DW por huecos**; sin huecos son las fórmulas habituales."),
+        "",
+        "## 7. Regla de selección",
+        "",
+        ("Entre los modelos con pliegues válidos (y que cumplen la regla del clima), el más simple "
+        f"según {' < '.join(sel['orden_complejidad'])} cuyo CV(RMSE) medio de prueba no supere al "
+        f"mejor en más de {sel['tolerancia_cvrmse_pp']} puntos. Sin pliegues válidos, "
+        f"{sel['orden_complejidad'][0]}."),
+        "",
+        "## 8. Línea base, CUSUM, episodios y EnPI",
+        "",
+        (f"- **Periodos:** la primera versión entrena con los días {lb['entrenamiento_inicio']} a "
+        f"{lb['entrenamiento_fin']}; el reporte empieza el día operativo siguiente; los días "
+        "anteriores son \"previo\"."),
+        (f"- **Banda:** |desviación horaria| > {lb['umbral_sigma']} × desviación estándar de los "
+        "residuos de entrenamiento."),
+        (f"- **CUSUM diario:** tabular de dos lados sobre la desviación diaria de las horas "
+        f"utilizables, solo días con ≥ {dp['horas_min_dia']} horas; k = {dp['cusum_k_sigma']} σ, "
+        f"h = {dp['cusum_h_sigma']} σ, con σ de las desviaciones diarias fuera de muestra de los "
+        f"pliegues si hay ≥ {dp['pliegues_min_sigma']} pliegues (si no, del entrenamiento, "
+        "subestimada, y el informe lo avisa)."),
+        ("- **Episodios:** días consecutivos en alarma del mismo lado; una alerta por episodio; "
+        "abierto hasta que un evento factor_estatico, cambio_operativo o explicacion de "
+        "`eventos.csv` cubra sus fechas. El CUSUM vuelve a 0 desde ese evento o al aceptar una "
+        "versión nueva."),
+        ("- **EnPI diario:** energía medida y esperada en las horas con predicción, índice "
+        "observado/esperado y desviación acumulada con la misma regla que el CUSUM; un día es "
+        "completo si tiene 24 horas utilizables con predicción."),
+        "",
+        "## 9. Disparadores y acciones (Anexo de la Circular 088 de 2023)",
+        "",
+        "| disparador | criterio | acción |",
+        "|---|---|---|",
+        "| sesgo sostenido | episodio del CUSUM | investigar causa |",
+        (f"| pérdida de ajuste | CV(RMSE) > {dp['cv_rmse_max_pct']} % o |NMBE| > "
+        f"{dp['nmbe_max_pct']} % en los últimos {dp['ventana_dias']} días | revisar datos |"),
+        (f"| fuera de rango del clima | > {dp['frac_fuera_rango_max']:.0%} de horas del reporte "
+        "fuera del 90–110 % del rango de entrenamiento | actualización |"),
+        "| factor estático | evento factor_estatico (cambio permanente) | actualización |",
+        "| cambio operativo | evento cambio_operativo (cambio temporal) | ajuste |",
+        (f"| revisión programada | cada {dp['revision_programada_dias']} días de datos utilizables "
+        "| actualización (evaluar una candidata) |"),
+        "",
+        ("**Ajuste:** cambio temporal u operativo dentro de la frontera. **Actualización:** nueva "
+        "línea base por un cambio permanente de infraestructura, uso u ocupación, o de la forma "
+        "de medición. **Ninguna alerta reentrena el modelo por sí sola.**"),
+        "",
+        "## 10. Registro de versiones y regla de reemplazo",
+        "",
+        ("`reports/versiones_lb.csv` registra cada versión (modelo, periodo, sha256 del dataset, "
+        "métricas, σ y su origen, estado y motivo). El flujo predice con la versión vigente sin "
+        "reentrenar. Una candidata (`uv run python -m oe3.registry proponer --hasta AAAA-MM-DD "
+        "--motivo \"...\"`) se entrena con el periodo extendido y se acepta solo si (1) su "
+        "CV(RMSE) fuera de muestra en los días añadidos (origen móvil) no es peor que el de la "
+        "vigente y (2) esos días no tienen episodios abiertos. `--simular` evalúa sin escribir; "
+        "`reiniciar` archiva el registro."),
+        "",
+        "## 11. Limitaciones conocidas",
+        "",
+        (f"- **Saturación del PZEM-004T** por encima de {c['corriente_max_sensor_a']} A al mediodía "
+        "laborable: subestima la corriente ~1–3 % (hasta ~11 % en el pico) frente al canal C del "
+        "SHELLY-001; esas horas se usan (marca informativa)."),
+        "- **Clima de modelo**, no medido: punto de malla de Open-Meteo a ~3,5 km del sitio.",
+        ("- **Ventana de noviembre y diciembre sin cambio de temporada:** la línea base no cubre "
+        "otras condiciones climáticas; el rango de aplicabilidad lo marca."),
+        ("- **Sigma estimada con pocos días:** mientras haya menos de "
+        f"{dp['pliegues_min_sigma']} pliegues, σ sale del entrenamiento y está subestimada; la "
+        "prueba de detección es optimista."),
+        ("- El ciclo semanal tiene 1 o 2 repeticiones: el calendario se modela como laborable o "
+        "finde, no por día de la semana."),
+        "",
+        "## 12. Resultado frente a prueba del flujo",
+        "",
+        ("**Es un resultado** una ejecución de `uv run python -m oe3` con `config.yaml` tal cual, "
+        "con los crudos registrados en `data/raw/MANIFEST.csv`, con este protocolo congelado en "
+        "una etiqueta de Git y con al menos "
+        f"{dp['pliegues_min_sigma']} pliegues de validación."),
+        "",
+        ("**Es una prueba del flujo** cualquier ejecución con parámetros sobrescritos (por ejemplo, "
+        "`--ventana-inicial`), sin pliegues suficientes o con un protocolo no congelado. Los "
+        "reportes de una prueba del flujo lo dicen en su encabezado y sus cifras no se citan como "
+        "resultado."),
+        "",
+        "## 13. Parámetros de config.yaml",
+        "",
+        ("Estado: **justificado** (hay una justificación escrita, citada), **tentativo** (evidencia "
+        "parcial o valor provisional) o **por justificar** (sin justificación escrita)."),
+        "",
+        "| parámetro | valor | estado | justificación |",
+        "|---|---|---|---|",
+        *[f"| `{f['clave']}` | {_v(f['valor'])} | {f['estado']} | {f['justificacion']} |"
+          for f in filas],
+        "",
+        f"**Por justificar ({len(por_justificar)}):** "
+        + (", ".join(f"`{k}`" for k in por_justificar) if por_justificar else "ninguno") + ".",
+    ]
+    return "\n".join(lineas) + "\n"
+
+
+def main():
+    cfg = cargar_config()
+    md = generar(cfg)
+    salida = RAIZ / "docs" / "protocolo.md"
+    salida.write_text(md, encoding="utf-8")
+    filas = tabla_parametros(cfg)
+    cuenta = {e: sum(f["estado"] == e for f in filas)
+              for e in (JUSTIFICADO, TENTATIVO, POR_JUSTIFICAR)}
+    print(f"Protocolo: {salida} ({len(filas)} parámetros: "
+          + ", ".join(f"{n} {e}" for e, n in cuenta.items()) + ")")
+    return md
+
+
+if __name__ == "__main__":
+    main()
