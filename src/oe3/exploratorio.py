@@ -23,8 +23,6 @@ import statsmodels.formula.api as smf
 
 from oe3.config import RAIZ, cargar_config, ruta_datos
 
-ALFA = 0.05  # significancia (ISO 50006; Anexo de la Circular 088 de 2023)
-UMBRAL_R2_IDENTIFICABILIDAD = 0.8  # si la hora explica más que esto de temp_c, no se separan
 REZAGOS_TEMPORALES = 72
 
 
@@ -115,7 +113,7 @@ def vif_clima(df: pd.DataFrame) -> float:
     return float(1 / (1 - r ** 2))
 
 
-def efecto_clima(df: pd.DataFrame) -> pd.DataFrame:
+def efecto_clima(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     """Efecto del clima descontando el calendario: regresión de los residuos de M0 (horas
     utilizables de la ventana de los aires) sobre temp_c y punto_rocio_c, también descontados
     del calendario (menos su promedio por hora × tipo de día).
@@ -126,10 +124,10 @@ def efecto_clima(df: pd.DataFrame) -> pd.DataFrame:
     varianza que explica la hora. Los coeficientes se leen en kWh por °C de desviación respecto
     de lo típico para esa hora y tipo de día.
 
-    Se reportan intervalos al 95 % y p de OLS, y el p robusto a la autocorrelación (HAC,
-    Newey-West con 4·(n/100)^(2/9) rezagos). Para decidir se usa el mayor de los dos
-    (p_decision): con pocas horas y horas de ventana que no son consecutivas entre días, el
-    error HAC es inestable y puede salir menor que el de OLS.
+    Se reportan intervalos al (1 − exploratorio.alfa) y p de OLS, y el p robusto a la
+    autocorrelación (HAC, Newey-West con 4·(n/100)^(2/9) rezagos). Para decidir se usa el mayor
+    de los dos (p_decision): con pocas horas y horas de ventana que no son consecutivas entre
+    días, el error HAC es inestable y puede salir menor que el de OLS.
     """
     from oe3.models import CLAVES, ajustar_m0
 
@@ -143,8 +141,9 @@ def efecto_clima(df: pd.DataFrame) -> pd.DataFrame:
     ols = sm.OLS(v["residuo"], x).fit()
     rezagos = max(1, int(4 * (len(v) / 100) ** (2 / 9)))
     hac = sm.OLS(v["residuo"], x).fit(cov_type="HAC", cov_kwds={"maxlags": rezagos})
-    ic = ols.conf_int(alpha=ALFA)
-    ic_hac = hac.conf_int(alpha=ALFA)
+    alfa = cfg["exploratorio"]["alfa"]
+    ic = ols.conf_int(alpha=alfa)
+    ic_hac = hac.conf_int(alpha=alfa)
     return pd.DataFrame({
         "variable": ["temp_c", "punto_rocio_c"],
         "coef_kwh_por_c": [ols.params[c] for c in ("temp_c", "punto_rocio_c")],
@@ -164,8 +163,11 @@ def efecto_clima(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def tabla_variables(df: pd.DataFrame, por_tipo: pd.DataFrame, r2_hora: float, vif: float,
-                    efecto: pd.DataFrame, corr_hr: float | None) -> pd.DataFrame:
-    """Tabla de variables con hipótesis física, evidencia y decisión."""
+                    efecto: pd.DataFrame, corr_hr: float | None, cfg: dict) -> pd.DataFrame:
+    """Tabla de variables con hipótesis física, evidencia y decisión (umbrales
+    exploratorio.alfa y exploratorio.umbral_r2_identificabilidad)."""
+    alfa = cfg["exploratorio"]["alfa"]
+    umbral_r2 = cfg["exploratorio"]["umbral_r2_identificabilidad"]
     from oe3.models import ajustar_m0
 
     u = utilizables(df)
@@ -182,9 +184,9 @@ def tabla_variables(df: pd.DataFrame, por_tipo: pd.DataFrame, r2_hora: float, vi
         evid = (f"coef. {fila['coef_kwh_por_c']:+.2f} kWh/°C en los residuos de M0 (IC95 OLS "
                 f"{fila['ic95_inf']:+.2f} a {fila['ic95_sup']:+.2f}; p OLS {fila['p_ols']:.3f}, "
                 f"p HAC {fila['p_hac']:.3f}; n = {int(fila['n'])})")
-        if fila["p_decision"] < ALFA:
+        if fila["p_decision"] < alfa:
             return evid, "incluida"
-        if var == "temp_c" and r2_hora >= UMBRAL_R2_IDENTIFICABILIDAD:
+        if var == "temp_c" and r2_hora >= umbral_r2:
             return evid + f"; la hora explica el {r2_hora:.0%} de temp_c", \
                 "no identificable con los datos actuales"
         return evid, "no identificable con los datos actuales"
@@ -227,7 +229,7 @@ def tabla_variables(df: pd.DataFrame, por_tipo: pd.DataFrame, r2_hora: float, vi
     return pd.DataFrame(filas, columns=["variable", "hipótesis física", "evidencia", "decisión"])
 
 
-def variables_md(tabla: pd.DataFrame, dias: int, completos: int) -> str:
+def variables_md(tabla: pd.DataFrame, dias: int, completos: int, alfa: float) -> str:
     def celda(t):
         return str(t).replace("|", "/")
 
@@ -237,7 +239,7 @@ def variables_md(tabla: pd.DataFrame, dias: int, completos: int) -> str:
         "Generado por `uv run python -m oe3.exploratorio`.",
         "",
         (f"> **Decisiones provisionales**: hay {dias} días operativos de datos ({completos} "
-        f"completos). Significancia α = {ALFA} (ISO 50006; Anexo de la Circular 088 de 2023): "
+        f"completos). Significancia α = {alfa} (ISO 50006; Anexo de la Circular 088 de 2023): "
         "una variable es significativa si lo es con errores de OLS y también con errores robustos a la "
         "autocorrelación (HAC)."),
         "",
@@ -387,12 +389,13 @@ def ejecutar(df: pd.DataFrame, cfg: dict, carpeta_figuras, corr_hr=None) -> dict
     u = utilizables(df)
     r2 = r2_hora_temperatura(u)
     vif = vif_clima(u[u["ventana_aires"].astype(bool)])
-    efecto = efecto_clima(df)
-    tabla = tabla_variables(df, por_tipo, r2, vif, efecto, corr_hr)
+    efecto = efecto_clima(df, cfg)
+    tabla = tabla_variables(df, por_tipo, r2, vif, efecto, corr_hr, cfg)
     dias = df["dia_operativo"].nunique()
     return {"por_dia": por_dia, "por_tipo": por_tipo, "estructura": est, "r2_hora_temp": r2,
             "vif": vif, "efecto_clima": efecto, "variables": tabla,
-            "variables_md": variables_md(tabla, dias, len(por_dia)), "dias": dias,
+            "variables_md": variables_md(tabla, dias, len(por_dia), cfg["exploratorio"]["alfa"]),
+            "dias": dias, "alfa": cfg["exploratorio"]["alfa"],
             "figuras": _figuras(df, est, carpeta_figuras)}
 
 

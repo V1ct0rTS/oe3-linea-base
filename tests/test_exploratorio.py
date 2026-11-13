@@ -10,7 +10,8 @@ from oe3 import exploratorio, features
 
 def cfg():
     c = cfg_base()
-    c["exploratorio"] = {"percentil_carga_base": 5}
+    c["exploratorio"] = {"percentil_carga_base": 5, "alfa": 0.05,
+                         "umbral_r2_identificabilidad": 0.8}
     return c
 
 
@@ -69,12 +70,12 @@ def test_vif_con_clima_independiente_es_cercano_a_1():
 
 def test_regresion_de_residuos_detecta_un_efecto_de_temperatura_conocido():
     df = dataset(dias=21, beta_temp=0.5, ruido=0.2)
-    ef = exploratorio.efecto_clima(df).set_index("variable")
+    ef = exploratorio.efecto_clima(df, cfg()).set_index("variable")
     assert ef.loc["temp_c", "coef_kwh_por_c"] == pytest.approx(0.5, abs=0.1)
     assert ef.loc["temp_c", "ic95_inf"] < 0.5 < ef.loc["temp_c", "ic95_sup"]
     assert ef.loc["temp_c", "p_decision"] < 0.05
     assert ef.loc["punto_rocio_c", "p_decision"] > 0.05  # sin efecto en el rocío
-    sin = exploratorio.efecto_clima(dataset(dias=21, ruido=0.2)).set_index("variable")
+    sin = exploratorio.efecto_clima(dataset(dias=21, ruido=0.2), cfg()).set_index("variable")
     assert sin.loc["temp_c", "p_decision"] > 0.05
 
 

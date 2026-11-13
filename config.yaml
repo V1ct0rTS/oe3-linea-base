@@ -75,6 +75,8 @@ deteccion:                          # T39; prueba de detección por remuestreo
 
 exploratorio:                       # T18-T22
   percentil_carga_base: 5           # carga base = este percentil de p_media_kw del día
+  alfa: 0.05                        # significancia (ISO 50006; Anexo de la Circular 088 de 2023)
+  umbral_r2_identificabilidad: 0.8  # si la hora explica más que esto de temp_c, no se separan
 
 clima:
   fuente: open-meteo

@@ -353,7 +353,7 @@ def _seccion_exploratorio(r) -> str:
         f"punto_rocio_c en las horas de ventana: {r['vif']:.2f}.</p>"
         "<p>Efecto del clima descontando el calendario: regresión de los residuos de M0 (horas "
         "utilizables de la ventana) sobre temp_c y punto_rocio_c. IC al 95 % de OLS; p de OLS y "
-        "robusto a la autocorrelación (HAC); decide el mayor (α = 0,05, ISO 50006 y Anexo de la "
+        f"robusto a la autocorrelación (HAC); decide el mayor (α = {r['alfa']}, ISO 50006 y Anexo de la "
         "Circular 088 de 2023).</p>" + t_ef
         + _figura(fig["x6_clima"], "Energía horaria frente a la temperatura y el punto de "
                   "rocío, dentro y fuera de la ventana de los aires.")
