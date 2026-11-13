@@ -129,9 +129,13 @@ def _tabla_enpi(enpi: pd.DataFrame) -> str:
     return t.to_html(index=False, border=0, escape=True)
 
 
-def _seccion_disparadores(alertas: pd.DataFrame, estado: pd.DataFrame) -> str:
-    def num(v):
-        return "—" if pd.isna(v) else f"{v:.3g}" if isinstance(v, float) else str(v)
+def _num(v):
+    return "—" if pd.isna(v) else f"{v:.3g}" if isinstance(v, float) else str(v)
+
+
+def _seccion_disparadores(alertas: pd.DataFrame, estado: pd.DataFrame, sigma_info=None,
+                          episodios=None, cusum=None) -> str:
+    num = _num
 
     t_estado = pd.DataFrame({
         "disparador": estado["disparador"], "valor": estado["valor"].map(num),
@@ -156,10 +160,79 @@ def _seccion_disparadores(alertas: pd.DataFrame, estado: pd.DataFrame) -> str:
         "sola</strong>: queda registrada para que una persona decida. Umbrales tentativos "
         "(<code>disparadores</code> en config.yaml).</p>"
         "<p>El sesgo sostenido usa un CUSUM tabular sobre la desviación diaria de las horas "
-        "utilizables (escala diaria para reducir la autocorrelación de los residuos horarios); "
-        "sigma es la desviación estándar de las desviaciones diarias del entrenamiento.</p>"
-        "<h3>Estado de cada disparador</h3>" + t_estado
-        + "<h3>Alertas</h3>" + t_alertas)
+        "utilizables (escala diaria para reducir la autocorrelación de los residuos horarios). "
+        "Los días con menos de <code>disparadores.horas_min_dia</code> horas utilizables no "
+        "entran y quedan como incompletos"
+        + (f" ({int((cusum['estado'] == 'incompleto').sum())} en el reporte)"
+           if cusum is not None and len(cusum) else "")
+        + ". Los días consecutivos en alarma del mismo lado forman un episodio, que genera una "
+        "sola alerta y queda abierto hasta que un evento <code>factor_estatico</code>, "
+        "<code>cambio_operativo</code> o <code>explicacion</code> de eventos.csv cubra sus "
+        "fechas.</p>"
+        + _parrafo_sigma(sigma_info)
+        + "<h3>Estado de cada disparador</h3>" + t_estado
+        + "<h3>Alertas</h3>" + t_alertas
+        + _tabla_episodios(episodios))
+
+
+def _parrafo_sigma(sigma_info) -> str:
+    if not sigma_info:
+        return ""
+    texto = (f"<p><strong>Origen de sigma:</strong> {html.escape(sigma_info['origen'])}; "
+             f"sigma = {sigma_info['sigma']:.2f} kWh/día, a partir de {sigma_info['n_dias']} "
+             f"desviaciones diarias ({sigma_info['n_pliegues']} pliegues de validación "
+             "disponibles).</p>")
+    if sigma_info.get("aviso"):
+        texto += f"<div class='aviso'>{html.escape(sigma_info['aviso'])}</div>"
+    return texto
+
+
+def _tabla_episodios(episodios) -> str:
+    if episodios is None:
+        return ""
+    if episodios.empty:
+        return "<h3>Episodios</h3><p>Sin episodios del CUSUM en el periodo de reporte.</p>"
+    t = pd.DataFrame({
+        "episodio": episodios["episodio"], "lado": episodios["lado"],
+        "inicio": episodios["inicio"].astype(str), "fin": episodios["fin"].astype(str),
+        "días en alarma": episodios["dias_alarma"],
+        "S máx (kWh)": episodios["s_max_kwh"].map("{:.1f}".format),
+        "estado": episodios["estado"], "explicado por": episodios["explicado_por"],
+    }).to_html(index=False, border=0)
+    return "<h3>Episodios</h3>" + t
+
+
+def _seccion_versiones(versiones) -> str:
+    if versiones is None or versiones.empty:
+        return ""
+    vig = versiones[versiones["estado"] == "vigente"]
+    resumen = ""
+    if len(vig):
+        v = vig.iloc[-1]
+        resumen = (
+            f"<p><strong>Versión vigente: {v['id']}</strong> ({v['modelo']}, p = {v['p']}), "
+            f"entrenada con los días operativos {v['entrenamiento_inicio']} a "
+            f"{v['entrenamiento_fin']} ({v['horas_entrenamiento']} horas utilizables), creada el "
+            f"{v['fecha_creacion']}. Sigma del CUSUM: {_num(v['sigma_kwh'])} kWh/día "
+            f"({html.escape(str(v['sigma_origen']))}). Dataset: <code>"
+            f"{str(v['sha256_dataset'])[:12]}…</code></p>")
+    t = pd.DataFrame({
+        "id": versiones["id"], "creada": versiones["fecha_creacion"],
+        "modelo": versiones["modelo"], "p": versiones["p"],
+        "entrenamiento": versiones["entrenamiento_inicio"].astype(str) + " a "
+        + versiones["entrenamiento_fin"].astype(str),
+        "CV(RMSE) muestra": versiones["cv_rmse_muestra"].map(_num),
+        "CV(RMSE) fuera": versiones["cv_rmse_fuera"].map(_num),
+        "sigma (kWh/día)": versiones["sigma_kwh"].map(_num),
+        "estado": versiones["estado"], "motivo": versiones["motivo"],
+    }).to_html(index=False, border=0)
+    return (
+        "<h2 id='versiones'>8. Versiones de la línea base</h2>"
+        "<p>El flujo no reentrena la línea base: predice con la versión vigente. Una versión "
+        "nueva entra solo con <code>uv run python -m oe3.registry proponer --hasta AAAA-MM-DD "
+        "--motivo \"…\"</code>, si su CV(RMSE) fuera de muestra en los días añadidos no es peor "
+        "que el de la vigente y esos días no tienen episodios abiertos. Registro completo en "
+        "<code>reports/versiones_lb.csv</code>.</p>" + resumen + "<h3>Historial</h3>" + t)
 
 
 def _seccion_deteccion(tabla: pd.DataFrame, info: dict, figura, cfg: dict) -> str:
@@ -174,7 +247,8 @@ def _seccion_deteccion(tabla: pd.DataFrame, info: dict, figura, cfg: dict) -> st
     }).to_html(index=False, border=0)
     return (
         "<h2 id='deteccion'>7. Prueba de detección</h2>"
-        "<p>Remuestreo con reemplazo (bootstrap) de las desviaciones diarias del entrenamiento: "
+        "<p>Remuestreo con reemplazo (bootstrap) de las desviaciones diarias con las que se "
+        f"estimó sigma ({html.escape(info.get('origen', 'entrenamiento'))}): "
         f"{int(tabla['repeticiones'].iloc[0])} series de "
         f"{det['dias_simulados']} días con un escalón desde el día {det['dia_escalon']} y otras "
         "tantas sin escalón; CUSUM "
@@ -182,19 +256,23 @@ def _seccion_deteccion(tabla: pd.DataFrame, info: dict, figura, cfg: dict) -> st
         f"{info['sigma']:.2f} kWh). Energía diaria media del entrenamiento: "
         f"{info['energia_media_kwh']:.1f} kWh.</p>"
         "<div class='aviso'><strong>Resultado provisional.</strong> El remuestreo sale de solo "
-        f"{info['dias_entrenamiento']} días de entrenamiento ({info['valores_distintos']} valores "
-        "distintos): las series simuladas tienen poca variedad y sigma está mal estimada. Con más "
-        "días la probabilidad, el retardo y las falsas alarmas pueden cambiar bastante.</div>"
+        f"{info['dias_entrenamiento']} desviaciones diarias ({info['valores_distintos']} valores "
+        "distintos): las series simuladas tienen poca variedad y sigma está mal estimada"
+        + (", además de subestimada por venir del entrenamiento (dentro de muestra)"
+           if info.get("aviso") else "")
+        + ". Con más días la probabilidad, el retardo y las falsas alarmas pueden cambiar "
+        "bastante.</div>"
         + t + (_figura(figura, "Probabilidad de detección y retardo mediano según la magnitud "
                        "del escalón.") if figura else ""))
 
 
 def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md, lb, info,
-                    enpi, figuras, disparadores=None, deteccion=None) -> Path:
+                    enpi, figuras, disparadores=None, deteccion=None, versiones=None) -> Path:
     """Escribe el informe HTML en ``salida`` y devuelve su ruta.
 
-    ``disparadores`` = (alertas, estado) de triggers.evaluar_disparadores y ``deteccion`` =
-    (tabla, info) de deteccion.prueba_deteccion; si faltan, sus secciones se omiten.
+    ``disparadores`` = el dict de triggers.evaluar_todo (o la tupla (alertas, estado)),
+    ``deteccion`` = (tabla, info) de deteccion.prueba_deteccion y ``versiones`` = el registro
+    de registry.leer_registro; si faltan, sus secciones se omiten.
     """
     salida = Path(salida)
     rep = lb[lb["periodo"] == "reporte"]
@@ -205,8 +283,9 @@ def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md,
     saturadas = lb["fuera_rango_sensor"].astype(bool)
     frac_saturada = (lb.loc[saturadas, "frac_sobre_rango"].mean()
                      if "frac_sobre_rango" in lb and saturadas.any() else 0.0)
-    lb_cfg = cfg["linea_base"]
-    rango = "; ".join(f"{v}: {lo:.1f} a {hi:.1f} °C" for v, (lo, hi) in info["rango"].items())
+    lb_cfg = {**cfg["linea_base"],
+              **{k: info[k] for k in ("entrenamiento_inicio", "entrenamiento_fin") if k in info}}
+    rango ="; ".join(f"{v}: {lo:.1f} a {hi:.1f} °C" for v, (lo, hi) in info["rango"].items())
 
     secciones = []
     secciones.append(
@@ -254,13 +333,18 @@ def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md,
         "termina en el mismo valor.</p>"
         + _tabla_enpi(enpi)
         + _figura(figuras["d_enpi_diario"], "EnPI diario por día operativo."))
-    if disparadores is not None:
+    if isinstance(disparadores, dict):
+        secciones.append(_seccion_disparadores(
+            disparadores["alertas"], disparadores["estado"], disparadores.get("sigma"),
+            disparadores.get("episodios"), disparadores.get("cusum")))
+    elif disparadores is not None:
         secciones.append(_seccion_disparadores(*disparadores))
     if deteccion is not None:
         secciones.append(_seccion_deteccion(deteccion[0], deteccion[1],
                                             figuras.get("f_deteccion"), cfg))
+    secciones.append(_seccion_versiones(versiones))
     secciones.append(
-        "<h2 id='limitaciones'>8. Limitaciones</h2>"
+        "<h2 id='limitaciones'>9. Limitaciones</h2>"
         "<div class='aviso'><strong>Resultados provisionales.</strong> Todavía no hay datos "
         "suficientes para validar ni seleccionar la línea base; las cifras sirven para revisar "
         "el procedimiento, no para sacar conclusiones.</div>"
@@ -281,14 +365,18 @@ def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md,
         f"<li>Horas sin predicción: {info['horas_sin_prediccion']}; horas no utilizables "
         f"(eventos, reconstruidas o cobertura baja): "
         f"{int((~lb['usar_entrenamiento'].astype(bool)).sum())}.</li>"
-        "<li>El periodo de entrenamiento de la línea base es tentativo "
-        "(<code>linea_base.entrenamiento_fin</code>).</li></ul>")
+        "<li>El periodo de entrenamiento de la primera versión de la línea base es tentativo "
+        "(<code>linea_base.entrenamiento_fin</code>).</li>"
+        + (f"<li>{html.escape(disparadores['sigma']['aviso'])}</li>"
+           if isinstance(disparadores, dict) and disparadores["sigma"].get("aviso") else "")
+        + "</ul>")
 
     indice = "".join(f"<li><a href='#{a}'>{t}</a></li>" for a, t in [
         ("datos", "Datos y calidad"), ("modelos", "Modelos y matriz comparativa"),
         ("seleccion", "Modelo seleccionado"), ("linea-base", "Línea base y CUSUM"),
         ("enpi", "EnPI diario"), ("disparadores", "Disparadores de revisión"),
-        ("deteccion", "Prueba de detección"), ("limitaciones", "Limitaciones")])
+        ("deteccion", "Prueba de detección"), ("versiones", "Versiones de la línea base"),
+        ("limitaciones", "Limitaciones")])
     documento = (
         "<!doctype html><html lang='es'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width, initial-scale=1'>"
@@ -304,24 +392,23 @@ def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md,
     return salida
 
 
-def main(lb=None, info=None, modelo=None):
+def main(lb=None, info=None):
     """Lee los productos del flujo y escribe reports/informe_preanalisis.html."""
     import matplotlib.pyplot as plt
 
-    from oe3 import baseline, deteccion, enpi, figuras, triggers
+    from oe3 import baseline, deteccion, enpi, figuras, registry, triggers
     from oe3.clean import leer_eventos
 
     cfg = cargar_config()
     reportes = RAIZ / "reports"
     if lb is None or info is None:
-        lb, info = baseline.construir_linea_base(
-            pd.read_parquet(ruta_datos(cfg, "procesados") / "dataset_horario.parquet"), cfg,
-            modelo or baseline.seleccionar_modelo(
-                pd.read_csv(reportes / "matriz_modelos.csv"), cfg)[0])
+        df = pd.read_parquet(ruta_datos(cfg, "procesados") / "dataset_horario.parquet")
+        lb, info = baseline.aplicar(df, cfg, registry.obtener_vigente(cfg, df)[0])
     tabla_enpi = enpi.calcular_enpi(lb)
     rutas = figuras.guardar_figuras(lb, tabla_enpi, cfg, info["modelo"], reportes / "figuras")
-    disp = triggers.evaluar_disparadores(lb, leer_eventos(), cfg)
-    det = deteccion.prueba_deteccion(lb, cfg)  # misma semilla: igual que reports/deteccion.csv
+    disp = triggers.evaluar_todo(lb, leer_eventos(), cfg, info["sigma_cusum"])
+    # misma semilla y misma sigma: igual que reports/deteccion.csv
+    det = deteccion.prueba_deteccion(lb, cfg, info["sigma_cusum"])
     fig = deteccion.figura_deteccion(*det)
     rutas["f_deteccion"] = reportes / "figuras" / "f_deteccion.png"
     fig.savefig(rutas["f_deteccion"], dpi=130)
@@ -332,7 +419,8 @@ def main(lb=None, info=None, modelo=None):
         matriz=pd.read_csv(reportes / "matriz_modelos.csv"),
         matriz_md=(reportes / "matriz_modelos.md").read_text(encoding="utf-8"),
         seleccion_md=(reportes / "seleccion_modelo.md").read_text(encoding="utf-8"),
-        lb=lb, info=info, enpi=tabla_enpi, figuras=rutas, disparadores=disp, deteccion=det)
+        lb=lb, info=info, enpi=tabla_enpi, figuras=rutas, disparadores=disp, deteccion=det,
+        versiones=registry.leer_registro(registry.rutas(cfg)[0]))
     print(f"Informe: {salida}")
     return salida
 

@@ -1,14 +1,16 @@
 """Prueba de detección del CUSUM tabular por remuestreo (T39).
 
-Las desviaciones diarias del entrenamiento (horas utilizables) se remuestrean con reemplazo
-(bootstrap) para formar series de deteccion.dias_simulados días. Para cada magnitud de
+Las desviaciones diarias con las que se estimó sigma en la versión vigente (fuera de muestra
+de los pliegues de validación o, si no hay pliegues suficientes, las del entrenamiento) se
+remuestrean con reemplazo (bootstrap) para formar series de deteccion.dias_simulados días. Para
+cada magnitud de
 deteccion.magnitudes_pct se suma, desde el día deteccion.dia_escalon (contado desde 1), un
 escalón igual a esa magnitud en % de la energía diaria media del entrenamiento, y se generan
 otras tantas series sin escalón. Se aplica el CUSUM tabular con los mismos k y h que los
 disparadores (T37) y se mide:
 
-- probabilidad de detección: fracción de series con escalón con una alarma superior en el día
-  del escalón o después, dentro del periodo simulado;
+- probabilidad de detección: fracción de series con escalón cuya primera alarma superior cae
+  en el día del escalón o después, dentro del periodo simulado;
 - retardo mediano: días desde el escalón hasta esa primera alarma (0 = el mismo día);
 - tasa de falsas alarmas: fracción de series sin escalón con alguna alarma (de cualquier lado).
 
@@ -20,14 +22,14 @@ Ejecutar ``uv run python -m oe3.deteccion``.
 import numpy as np
 import pandas as pd
 
-from oe3.config import RAIZ, cargar_config, ruta_datos
-from oe3.triggers import desviaciones_diarias, parametros_cusum
+from oe3.config import RAIZ, cargar_config
+from oe3.triggers import desviaciones_diarias, estimar_sigma, parametros_cusum
 
 
 def alarmas_cusum(x: np.ndarray, k: float, h: float) -> tuple[np.ndarray, np.ndarray]:
     """CUSUM tabular de dos lados sobre una matriz (series × días), con la misma regla que
-    triggers.cusum_tabular (reinicio del lado que alarma). Devuelve (alarma_superior,
-    alarma_inferior), matrices booleanas del mismo tamaño que x."""
+    triggers.cusum_tabular (alarma activa mientras S > h, sin reinicio). Devuelve
+    (alarma_superior, alarma_inferior), matrices booleanas del mismo tamaño que x."""
     x = np.atleast_2d(np.asarray(x, dtype=float))
     s_sup = np.zeros(x.shape[0])
     s_inf = np.zeros(x.shape[0])
@@ -38,8 +40,6 @@ def alarmas_cusum(x: np.ndarray, k: float, h: float) -> tuple[np.ndarray, np.nda
         s_inf = np.maximum(0.0, s_inf - x[:, t] - k)
         al_sup[:, t] = s_sup > h
         al_inf[:, t] = s_inf > h
-        s_sup[al_sup[:, t]] = 0.0
-        s_inf[al_inf[:, t]] = 0.0
     return al_sup, al_inf
 
 
@@ -58,9 +58,11 @@ def simular(desviaciones: np.ndarray, energia_media: float, k: float, h: float, 
         sin = rng.choice(desviaciones, size=(rep, dias), replace=True)
 
         al_sup, _ = alarmas_cusum(con, k, h)
-        tras = al_sup[:, inicio:]
-        detectada = tras.any(axis=1)
-        retardo = np.where(detectada, tras.argmax(axis=1), -1)
+        # detección = la primera alarma superior ocurre en el día del escalón o después
+        # (una alarma anterior es falsa y la serie cuenta como no detectada)
+        primera = np.where(al_sup.any(axis=1), al_sup.argmax(axis=1), -1)
+        detectada = primera >= inicio
+        retardo = primera - inicio
         fa_sup, fa_inf = alarmas_cusum(sin, k, h)
         filas.append({
             "magnitud_pct": magnitud,
@@ -74,18 +76,23 @@ def simular(desviaciones: np.ndarray, energia_media: float, k: float, h: float, 
     return pd.DataFrame(filas)
 
 
-def prueba_deteccion(lb: pd.DataFrame, cfg: dict):
-    """Ejecuta la prueba con los datos de entrenamiento de la línea base.
+def prueba_deteccion(lb: pd.DataFrame, cfg: dict, sigma_info=None):
+    """Ejecuta la prueba con la sigma y las desviaciones diarias de la versión vigente
+    (``sigma_info``, ver triggers.estimar_sigma); si faltan, se estiman con el entrenamiento.
 
-    Devuelve (tabla, info) con info = sigma, k, h, días de entrenamiento y energía media."""
-    diarias = desviaciones_diarias(lb)
-    ent = diarias[diarias["periodo"] == "entrenamiento"]
-    par = parametros_cusum(diarias, cfg)
+    Devuelve (tabla, info) con info = sigma, k, h, origen de sigma, días remuestreados y
+    energía diaria media del entrenamiento."""
+    sigma_info = sigma_info or estimar_sigma(lb, cfg)
+    par = parametros_cusum(sigma_info, cfg)
+    diarias = desviaciones_diarias(lb, cfg["disparadores"]["horas_min_dia"])
+    ent = diarias[(diarias["periodo"] == "entrenamiento") & diarias["completo"]]
     energia_media = float(ent["energia_kwh"].mean())
+    desv = np.asarray(sigma_info["desviaciones"], dtype=float)
     rng = np.random.default_rng(cfg["proyecto"]["semilla"])
-    tabla = simular(ent["desviacion_kwh"].to_numpy(), energia_media, par["k"], par["h"], cfg, rng)
-    info = {**par, "dias_entrenamiento": len(ent), "energia_media_kwh": energia_media,
-            "valores_distintos": int(ent["desviacion_kwh"].round(6).nunique())}
+    tabla = simular(desv, energia_media, par["k"], par["h"], cfg, rng)
+    info = {**par, "origen": sigma_info["origen"], "aviso": sigma_info.get("aviso", ""),
+            "dias_entrenamiento": len(desv), "energia_media_kwh": energia_media,
+            "valores_distintos": int(np.unique(desv.round(6)).size)}
     return tabla, info
 
 
@@ -117,19 +124,23 @@ def figura_deteccion(tabla: pd.DataFrame, info: dict):
                     ax.annotate(fmt.format(v), (xi, y), xytext=(0, 8), textcoords="offset points",
                                 ha="center", fontsize=9, color=TINTA_2)
         fig.suptitle(f"Detección de un escalón con el CUSUM tabular\n"
-                     f"Bootstrap de {info['dias_entrenamiento']} días de entrenamiento, "
+                     f"Bootstrap de {info['dias_entrenamiento']} desviaciones diarias "
+                     f"({info.get('origen', 'entrenamiento')}), "
                      f"{int(tabla['repeticiones'].iloc[0])} series por magnitud",
                      x=0.01, ha="left", fontsize=12, fontweight="bold", color=TINTA)
         fig.tight_layout()
     return fig
 
 
-def main():
+def main(lb=None, sigma_info=None):
     import matplotlib.pyplot as plt
 
     cfg = cargar_config()
-    lb = pd.read_parquet(ruta_datos(cfg, "procesados") / "linea_base.parquet")
-    tabla, info = prueba_deteccion(lb, cfg)
+    if lb is None or sigma_info is None:
+        from oe3 import baseline
+        lb, binfo = baseline.main()
+        sigma_info = binfo["sigma_cusum"]
+    tabla, info = prueba_deteccion(lb, cfg, sigma_info)
     salida = RAIZ / "reports" / "deteccion.csv"
     tabla.to_csv(salida, index=False, float_format="%.4f")
     fig = figura_deteccion(tabla, info)
@@ -137,8 +148,8 @@ def main():
     carpeta.mkdir(parents=True, exist_ok=True)
     fig.savefig(carpeta / "f_deteccion.png", dpi=130)
     plt.close(fig)
-    print(f"Detección: {salida} (sigma diaria {info['sigma']:.2f} kWh, "
-          f"{info['dias_entrenamiento']} días de entrenamiento)")
+    print(f"Detección: {salida} (sigma diaria {info['sigma']:.2f} kWh de {info['origen']}, "
+          f"{info['dias_entrenamiento']} desviaciones diarias)")
     return tabla, info
 
 

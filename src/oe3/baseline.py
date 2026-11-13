@@ -1,31 +1,35 @@
 """Línea base dinámica: energía esperada, desviación, CUSUM y rango (T34, T35).
 
-El modelo seleccionado (T33) se entrena con las horas utilizables (usar_entrenamiento) de los
-días operativos de linea_base.entrenamiento_inicio a linea_base.entrenamiento_fin y predice
-todas las horas del dataset. Cada hora queda en un periodo:
+La línea base se entrena una vez (``entrenar``) con las horas utilizables (usar_entrenamiento)
+de un periodo de días operativos y se guarda como versión (registry.py, T38). Cada ejecución
+del flujo carga la versión vigente y predice con ella todas las horas del dataset
+(``aplicar``); no se reentrena. Cada hora queda en un periodo, según el periodo de entrenamiento
+de la versión:
 
 - "previo": días operativos anteriores al inicio del entrenamiento;
 - "entrenamiento": días del periodo de entrenamiento (todas sus horas, utilizables o no);
 - "reporte": días posteriores al fin del entrenamiento.
 
-Ejecutar ``uv run python -m oe3.baseline``.
+La primera versión usa linea_base.entrenamiento_inicio y linea_base.entrenamiento_fin de
+config.yaml. Ejecutar ``uv run python -m oe3.baseline``.
 """
 
 import numpy as np
 import pandas as pd
 
-from oe3.config import RAIZ, cargar_config, ruta_datos
-from oe3.evaluate import MODELOS, seleccionar_modelo
+from oe3.config import cargar_config, ruta_datos
+from oe3.evaluate import MODELOS
 
 VARIABLES_RANGO = ("temp_c", "punto_rocio_c")
 FACTOR_MIN, FACTOR_MAX = 0.9, 1.1
 
 
-def asignar_periodo(df: pd.DataFrame, cfg: dict) -> pd.Series:
+def asignar_periodo(df: pd.DataFrame, cfg: dict, ini=None, fin=None) -> pd.Series:
+    """Periodo de cada hora; por defecto, el entrenamiento de linea_base en config.yaml."""
     lb = cfg["linea_base"]
     dia = pd.to_datetime(df["dia_operativo"])
-    ini = pd.Timestamp(lb["entrenamiento_inicio"])
-    fin = pd.Timestamp(lb["entrenamiento_fin"])
+    ini = pd.Timestamp(lb["entrenamiento_inicio"] if ini is None else ini)
+    fin = pd.Timestamp(lb["entrenamiento_fin"] if fin is None else fin)
     periodo = np.select([dia < ini, dia <= fin], ["previo", "entrenamiento"], default="reporte")
     return pd.Series(periodo, index=df.index, name="periodo")
 
@@ -68,44 +72,76 @@ def marcar_fuera_de_rango(df: pd.DataFrame, rango: dict) -> pd.Series:
     return fuera.rename("fuera_de_rango")
 
 
-def construir_linea_base(df: pd.DataFrame, cfg: dict, modelo_nombre: str):
-    """Devuelve (linea_base, info): el dataset con las columnas de la línea base y un dict con el
-    modelo, sigma, rango de aplicabilidad y conteos."""
-    out = df.copy()
-    out["periodo"] = asignar_periodo(out, cfg)
-    entrenamiento = out[(out["periodo"] == "entrenamiento") & out["usar_entrenamiento"]]
+def entrenar(df: pd.DataFrame, cfg: dict, modelo_nombre: str, ini=None, fin=None) -> dict:
+    """Entrena el modelo con las horas utilizables de los días operativos ``ini`` a ``fin``
+    (por defecto, los de config.yaml). Devuelve el artefacto de la línea base: modelo, periodo,
+    sigma horaria de los residuos (banda) y rango de aplicabilidad."""
+    periodo = asignar_periodo(df, cfg, ini, fin)
+    entrenamiento = df[(periodo == "entrenamiento").to_numpy() & df["usar_entrenamiento"]]
     if entrenamiento.empty:
         raise ValueError("No hay horas utilizables en el periodo de entrenamiento de la línea base.")
     modelo = MODELOS[modelo_nombre](entrenamiento)
     residuos = entrenamiento["energia_kwh"] - modelo.predecir(entrenamiento)
-    sigma = float(residuos.std(ddof=1))
-
-    out = energia_esperada(modelo, out, cfg["linea_base"]["umbral_sigma"], sigma)
-    rango = rango_aplicabilidad(entrenamiento)
-    out["fuera_de_rango"] = marcar_fuera_de_rango(out, rango)
-    info = {
-        "modelo": modelo_nombre,
-        "p": modelo.p,
-        "sigma_kwh": sigma,
-        "rango": rango,
+    lb_cfg = cfg["linea_base"]
+    return {
+        "modelo_nombre": modelo_nombre,
+        "modelo": modelo,
+        "entrenamiento_inicio": pd.Timestamp(lb_cfg["entrenamiento_inicio"] if ini is None
+                                             else ini).date(),
+        "entrenamiento_fin": pd.Timestamp(lb_cfg["entrenamiento_fin"] if fin is None
+                                          else fin).date(),
+        "sigma_horaria": float(residuos.std(ddof=1)),
+        "rango": rango_aplicabilidad(entrenamiento),
         "horas_entrenamiento": len(entrenamiento),
+    }
+
+
+def aplicar(df: pd.DataFrame, cfg: dict, artefacto: dict):
+    """Predice con un artefacto ya entrenado. Devuelve (linea_base, info)."""
+    out = df.copy()
+    out["periodo"] = asignar_periodo(out, cfg, artefacto["entrenamiento_inicio"],
+                                     artefacto["entrenamiento_fin"])
+    modelo = artefacto["modelo"]
+    out = energia_esperada(modelo, out, cfg["linea_base"]["umbral_sigma"],
+                           artefacto["sigma_horaria"])
+    out["fuera_de_rango"] = marcar_fuera_de_rango(out, artefacto["rango"])
+    info = {
+        "version": artefacto.get("id"),
+        "modelo": artefacto["modelo_nombre"],
+        "p": modelo.p,
+        "sigma_kwh": artefacto["sigma_horaria"],
+        "rango": artefacto["rango"],
+        "entrenamiento_inicio": artefacto["entrenamiento_inicio"],
+        "entrenamiento_fin": artefacto["entrenamiento_fin"],
+        "horas_entrenamiento": artefacto["horas_entrenamiento"],
         "horas_reporte": int((out["periodo"] == "reporte").sum()),
         "horas_sin_prediccion": int(out["esperado_kwh"].isna().sum()),
+        "sigma_cusum": artefacto.get("sigma_cusum"),
     }
     return out, info
 
 
+def construir_linea_base(df: pd.DataFrame, cfg: dict, modelo_nombre: str):
+    """Entrena con el periodo de config.yaml y predice. Devuelve (linea_base, info)."""
+    return aplicar(df, cfg, entrenar(df, cfg, modelo_nombre))
+
+
 def main():
+    """Carga la versión vigente (o crea v1 la primera vez) y predice con ella."""
+    from oe3 import registry
+
     cfg = cargar_config()
     procesados = ruta_datos(cfg, "procesados")
     df = pd.read_parquet(procesados / "dataset_horario.parquet")
-    matriz = pd.read_csv(RAIZ / "reports" / "matriz_modelos.csv")
-    modelo, _ = seleccionar_modelo(matriz, cfg)
-    lb, info = construir_linea_base(df, cfg, modelo)
+    version, avisos = registry.obtener_vigente(cfg, df)
+    lb, info = aplicar(df, cfg, version)
     lb.to_parquet(procesados / "linea_base.parquet")
-    print(f"Línea base: {modelo} (p = {info['p']}), {info['horas_entrenamiento']} horas de "
-          f"entrenamiento, {info['horas_reporte']} horas de reporte, "
-          f"{info['horas_sin_prediccion']} horas sin predicción.")
+    for a in avisos:
+        print(f"AVISO: {a}")
+    print(f"Línea base: versión {version['id']}, {info['modelo']} (p = {info['p']}), "
+          f"entrenada del {info['entrenamiento_inicio']} al {info['entrenamiento_fin']}; "
+          f"{info['horas_reporte']} horas de reporte, {info['horas_sin_prediccion']} sin "
+          "predicción.")
     return lb, info
 
 

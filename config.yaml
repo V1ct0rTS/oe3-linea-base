@@ -63,6 +63,8 @@ disparadores:                       # T37; valores tentativos, se justifican en 
   nmbe_max_pct: 10
   frac_fuera_rango_max: 0.2         # fracción de horas del reporte fuera del rango de aplicabilidad
   revision_programada_dias: 14      # días de datos utilizables nuevos entre revisiones
+  horas_min_dia: 20                 # días con menos horas utilizables quedan fuera del CUSUM diario
+  pliegues_min_sigma: 5             # pliegues mínimos para estimar sigma fuera de muestra
 
 deteccion:                          # T39; prueba de detección por remuestreo
   magnitudes_pct: [5, 10, 20]       # escalón, en % de la energía diaria media del entrenamiento

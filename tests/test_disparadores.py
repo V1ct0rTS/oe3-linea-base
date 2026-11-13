@@ -17,7 +17,8 @@ def cfg():
                        "entrenamiento_fin": date(2026, 11, 9), "umbral_sigma": 3}
     c["disparadores"] = {"cusum_k_sigma": 0.5, "cusum_h_sigma": 5, "ventana_dias": 7,
                          "cv_rmse_max_pct": 30, "nmbe_max_pct": 10, "frac_fuera_rango_max": 0.2,
-                         "revision_programada_dias": 14}
+                         "revision_programada_dias": 14, "horas_min_dia": 20,
+                         "pliegues_min_sigma": 5}
     c["deteccion"] = {"magnitudes_pct": [5, 10, 20], "dia_escalon": 3, "dias_simulados": 14,
                       "repeticiones": 200}
     return c
@@ -143,7 +144,7 @@ def test_revision_programada_cada_n_dias_utilizables():
     alertas, _ = triggers.evaluar_disparadores(lb, _sin_eventos(), c)
     rp = alertas[alertas["disparador"] == "revision_programada"]
     assert rp["fecha"].tolist() == [date(2026, 11, 23), date(2026, 12, 7)]  # días 14 y 28
-    assert (rp["accion"] == "revisar datos").all()
+    assert (rp["accion"] == "actualización").all()  # ajuste 0a de la sesión 5
 
 
 # ---------------------------------------------------------------------------------- detección
