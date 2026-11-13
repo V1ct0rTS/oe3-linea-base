@@ -33,9 +33,12 @@ def asignar_periodo(df: pd.DataFrame, cfg: dict) -> pd.Series:
 def energia_esperada(modelo, df: pd.DataFrame, umbral_sigma: float, sigma: float) -> pd.DataFrame:
     """Energía esperada, desviación (observado − esperado), CUSUM y banda.
 
-    ``df`` debe traer la columna ``periodo``. El CUSUM acumula las desviaciones de las horas del
-    periodo de reporte en orden temporal; una hora sin predicción aporta 0 (el CUSUM se mantiene)
-    y las horas fuera del periodo de reporte quedan vacías. fuera_banda es
+    ``df`` debe traer las columnas ``periodo`` y ``usar_entrenamiento``. El CUSUM acumula, en
+    orden temporal, las desviaciones de las horas utilizables del periodo de reporte; una hora
+    no utilizable (evento, reconstruida, sensor fuera de rango o cobertura baja) o sin predicción
+    aporta 0 (el CUSUM se mantiene), y las horas fuera del periodo de reporte quedan vacías.
+    Así un corte de energía o una saturación del sensor no se confunden con un cambio de
+    desempeño. fuera_banda es
     |desviación| > umbral_sigma × sigma, con sigma la desviación estándar de los residuos de
     entrenamiento.
     """
@@ -44,7 +47,9 @@ def energia_esperada(modelo, df: pd.DataFrame, umbral_sigma: float, sigma: float
     out["desviacion_kwh"] = out["energia_kwh"] - out["esperado_kwh"]
     reporte = (out["periodo"] == "reporte").to_numpy()
     cusum = np.full(len(out), np.nan)
-    cusum[reporte] = np.cumsum(np.nan_to_num(out["desviacion_kwh"].to_numpy()[reporte]))
+    utilizable = out["usar_entrenamiento"].astype(bool).to_numpy()
+    aporte = np.where(utilizable, np.nan_to_num(out["desviacion_kwh"].to_numpy()), 0.0)
+    cusum[reporte] = np.cumsum(aporte[reporte])
     out["cusum_kwh"] = cusum
     out["fuera_banda"] = (out["desviacion_kwh"].abs() > umbral_sigma * sigma).to_numpy()
     return out

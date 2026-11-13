@@ -88,6 +88,7 @@ def test_cusum_es_la_suma_acumulada_de_las_desviaciones_del_reporte():
     df = pd.DataFrame({
         "energia_kwh": [5.0, 6.0, 7.0, 4.0, 9.0, 5.5],
         "periodo": ["entrenamiento", "entrenamiento", "reporte", "reporte", "reporte", "reporte"],
+        "usar_entrenamiento": [True] * 6,
     })
     out = baseline.energia_esperada(_ModeloFijo(5.0, nan_en=[4]), df, umbral_sigma=3, sigma=0.5)
     assert out["desviacion_kwh"].tolist()[:4] == [0.0, 1.0, 2.0, -1.0]
@@ -95,6 +96,18 @@ def test_cusum_es_la_suma_acumulada_de_las_desviaciones_del_reporte():
     assert out["cusum_kwh"].tolist()[2:] == [2.0, 1.0, 1.0, 1.5]
     assert out["cusum_kwh"].iloc[:2].isna().all()
     assert out["fuera_banda"].tolist() == [False, False, True, False, False, False]
+
+
+def test_cusum_solo_acumula_horas_utilizables():
+    df = pd.DataFrame({
+        "energia_kwh": [7.0, 0.2, 4.0, 5.5],  # la segunda hora es un corte de energía
+        "periodo": ["reporte"] * 4,
+        "usar_entrenamiento": [True, False, True, True],
+    })
+    out = baseline.energia_esperada(_ModeloFijo(5.0), df, umbral_sigma=3, sigma=0.5)
+    assert out["desviacion_kwh"].iloc[1] == pytest.approx(-4.8)  # se conserva la desviación
+    # reporte: 2, (no utilizable → 0), −1, 0,5 → acumulado 2, 2, 1, 1,5
+    assert out["cusum_kwh"].tolist() == pytest.approx([2.0, 2.0, 1.0, 1.5])
 
 
 def test_fuera_de_rango_marca_valores_fuera_del_90_110():
@@ -138,6 +151,22 @@ def test_suma_de_enpi_diarios_coincide_con_la_suma_horaria():
         np.nansum(lb.loc[lb["periodo"] == "reporte", "desviacion_kwh"]))
     assert d.loc[date(2026, 11, 11), "completo"] == np.False_  # tiene una hora sin predicción
     assert d.loc[date(2026, 11, 10), "completo"] == np.True_
+
+
+def test_desviacion_acumulada_del_enpi_coincide_con_el_cusum():
+    df = dataset(dias=10)
+    no_util = df.index[(df["dia_operativo"] >= date(2026, 11, 10)).to_numpy()][::7]
+    df.loc[no_util, "usar_entrenamiento"] = False
+    df.loc[no_util, "energia_kwh"] = 0.1  # p. ej. un corte de energía
+    lb, _ = baseline.construir_linea_base(df, cfg(), "M0")
+    d = enpi.calcular_enpi(lb)
+    reporte = lb[lb["periodo"] == "reporte"]
+    assert d["desviacion_acumulada_kwh"].dropna().iloc[-1] == pytest.approx(
+        reporte["cusum_kwh"].iloc[-1])
+    # la desviación del día sigue incluyendo todas las horas con predicción
+    assert d["desviacion_kwh"].sum() == pytest.approx(np.nansum(lb["desviacion_kwh"]))
+    assert (d.loc[d["periodo"] == "reporte", "desviacion_kwh"]
+            < d.loc[d["periodo"] == "reporte", "desviacion_utilizable_kwh"]).all()
 
 
 # ------------------------------------------------------------------------- figuras e informe

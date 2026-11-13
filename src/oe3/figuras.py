@@ -103,8 +103,8 @@ def cusum(lb: pd.DataFrame):
                     xytext=(6, 0), textcoords="offset points", va="center", color=TINTA)
         _eje_fechas(ax, _local(rep["ts_local"]))
     ax.set_ylabel("Desviación acumulada (kWh)")
-    ax.set_title("Desviación acumulada (CUSUM) en el periodo de reporte: observado − esperado",
-                 loc="left")
+    ax.set_title("Desviación acumulada (CUSUM) en el periodo de reporte: observado − esperado, "
+                 "solo horas utilizables", loc="left")
     fig.tight_layout()
     return fig
 

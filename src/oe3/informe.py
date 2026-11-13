@@ -122,6 +122,7 @@ def _tabla_enpi(enpi: pd.DataFrame) -> str:
         "esperada (kWh)": enpi["energia_esperada_kwh"].map("{:.1f}".format),
         "índice": enpi["indice"].map(lambda v: "—" if pd.isna(v) else f"{v:.3f}"),
         "desviación (kWh)": enpi["desviacion_kwh"].map("{:+.1f}".format),
+        "desv. utilizable (kWh)": enpi["desviacion_utilizable_kwh"].map("{:+.1f}".format),
         "acumulada (kWh)": enpi["desviacion_acumulada_kwh"].map(
             lambda v: "—" if pd.isna(v) else f"{v:+.1f}"),
     })
@@ -164,7 +165,9 @@ def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md,
         f"banda de ±{lb_cfg['umbral_sigma']}σ = ±{lb_cfg['umbral_sigma'] * info['sigma_kwh']:.2f}"
         f" kWh. Horas del reporte fuera de la banda: {int(rep['fuera_banda'].sum())}.</li>"
         f"<li>CUSUM al final del reporte: {cusum_final:+.1f} kWh (positivo = se consumió más de "
-        "lo esperado).</li>"
+        "lo esperado). Solo acumula horas utilizables: las no utilizables (eventos, "
+        "reconstruidas, sensor fuera de rango o cobertura baja) y las sin predicción aportan 0."
+        "</li>"
         f"<li>Rango de aplicabilidad (90 % del mínimo a 110 % del máximo del entrenamiento): "
         f"{html.escape(rango)}.</li>"
         f"<li>Horas sin predicción (combinación hora × tipo de día no vista): "
@@ -172,13 +175,16 @@ def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md,
         + _figura(figuras["a_energia_observada_esperada"],
                   "Energía horaria observada y esperada; fondo gris oscuro = entrenamiento, "
                   "gris claro = reporte.")
-        + _figura(figuras["b_cusum"], "Desviación acumulada en el periodo de reporte.")
+        + _figura(figuras["b_cusum"], "Desviación acumulada en el periodo de reporte (solo horas "
+                  "utilizables; en las demás la curva se mantiene plana).")
         + _figura(figuras["c_residuos_entrenamiento"],
                   "Residuos de las horas utilizables del entrenamiento."))
     secciones.append(
         "<h2 id='enpi'>5. EnPI diario</h2>"
         "<p>Índice = energía medida / energía esperada en las horas con predicción. Un día es "
-        "completo si tiene 24 horas, todas con predicción y utilizables.</p>"
+        "completo si tiene 24 horas, todas con predicción y utilizables. La desviación "
+        "acumulada suma solo las horas utilizables del periodo de reporte, como el CUSUM, y "
+        "termina en el mismo valor.</p>"
         + _tabla_enpi(enpi)
         + _figura(figuras["d_enpi_diario"], "EnPI diario por día operativo."))
     secciones.append(

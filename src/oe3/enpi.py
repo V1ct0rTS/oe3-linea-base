@@ -18,8 +18,10 @@ def calcular_enpi(lb: pd.DataFrame) -> pd.DataFrame:
     Columnas: periodo, horas, horas_sin_prediccion, horas_no_utilizables, completo,
     energia_medida_total_kwh (todas las horas), energia_medida_kwh y energia_esperada_kwh (horas
     con predicción), indice (medida / esperada), desviacion_kwh (medida − esperada, igual a la
-    suma de las desviaciones horarias) y desviacion_acumulada_kwh (acumulada desde el inicio del
-    periodo de reporte; vacía en los demás periodos).
+    suma de las desviaciones horarias), desviacion_utilizable_kwh (suma de las desviaciones de
+    las horas utilizables) y desviacion_acumulada_kwh (acumulado de desviacion_utilizable_kwh
+    desde el inicio del periodo de reporte; vacía en los demás periodos). La acumulada sigue la
+    misma regla que el CUSUM horario de la línea base, así que su último valor coincide con él.
 
     Un día es completo si tiene 24 horas, todas con predicción y utilizables.
     """
@@ -31,6 +33,7 @@ def calcular_enpi(lb: pd.DataFrame) -> pd.DataFrame:
         "medida": lb["energia_kwh"].where(con_pred),
         "esperada": lb["esperado_kwh"],
         "desviacion": lb["desviacion_kwh"],
+        "desviacion_util": lb["desviacion_kwh"].where(lb["usar_entrenamiento"].astype(bool)),
         "sin_pred": ~con_pred,
         "no_util": ~lb["usar_entrenamiento"].astype(bool),
     })
@@ -43,15 +46,17 @@ def calcular_enpi(lb: pd.DataFrame) -> pd.DataFrame:
         energia_medida_kwh=("medida", "sum"),
         energia_esperada_kwh=("esperada", "sum"),
         desviacion_kwh=("desviacion", "sum"),
+        desviacion_utilizable_kwh=("desviacion_util", "sum"),
     )
     d["completo"] = (d["horas"] == 24) & (d["horas_sin_prediccion"] == 0) & (
         d["horas_no_utilizables"] == 0)
     d["indice"] = d["energia_medida_kwh"] / d["energia_esperada_kwh"].replace(0, np.nan)
     reporte = d["periodo"] == "reporte"
-    d["desviacion_acumulada_kwh"] = d["desviacion_kwh"].where(reporte).cumsum().where(reporte)
+    d["desviacion_acumulada_kwh"] = (d["desviacion_utilizable_kwh"].where(reporte).cumsum()
+                                     .where(reporte))
     return d[["periodo", "horas", "horas_sin_prediccion", "horas_no_utilizables", "completo",
               "energia_medida_total_kwh", "energia_medida_kwh", "energia_esperada_kwh", "indice",
-              "desviacion_kwh", "desviacion_acumulada_kwh"]]
+              "desviacion_kwh", "desviacion_utilizable_kwh", "desviacion_acumulada_kwh"]]
 
 
 def main():
