@@ -24,6 +24,9 @@ CFG = {
         "margen_salto_wh": 20,
         "distancia_max_frontera_min": 5,
         "factor_cobertura_intervalo": 1.5,
+        "hampel_k": 3,
+        "hampel_n_min": 4,
+        "excluir_atipicos": False,
     },
 }
 

@@ -122,27 +122,50 @@ def cobertura_horaria(lecturas: pd.DataFrame, horas: pd.DatetimeIndex, factor: f
     Cada lectura cubre desde su marca hasta la siguiente lectura, sin pasar de
     factor × su intervalo de muestreo (sampling_interval_ms; si falta, la mediana de Δt).
     """
+    return _acumulado_por_hora(lecturas, horas, factor) / 3600
+
+
+def integral_potencia_horaria(lecturas: pd.DataFrame, horas: pd.DatetimeIndex, factor: float,
+                              potencia_kw: pd.Series) -> np.ndarray:
+    """Energía (kWh) por hora integrando la potencia de cada lectura sobre el tramo que cubre
+    (el mismo de la cobertura). Con cobertura < 1 subestima la energía de la hora."""
+    return _acumulado_por_hora(lecturas, horas, factor, potencia_kw.to_numpy(float)) / 3600
+
+
+def _acumulado_por_hora(lecturas, horas, factor, peso=None) -> np.ndarray:
+    """Σ peso × (segundos cubiertos) dentro de cada hora; peso = 1 da los segundos cubiertos."""
     t = _segundos(lecturas.index)
     paso = lecturas["sampling_interval_ms"].to_numpy(float) / 1000
     mediana = np.median(np.diff(t)) if len(t) > 1 else 0.0
     paso = np.where(np.isfinite(paso) & (paso > 0), paso, mediana)
     siguiente = np.append(t[1:], np.inf)
     fin = np.minimum(siguiente, t + factor * paso)
-    acumulado = np.concatenate([[0.0], np.cumsum(fin - t)])
+    w = np.ones(len(t)) if peso is None else np.nan_to_num(peso)
+    acumulado = np.concatenate([[0.0], np.cumsum(w * (fin - t))])
 
-    def cubierto_hasta(x):
+    def hasta(x):
         k = np.searchsorted(t, x, side="left")  # lecturas que empiezan antes de x
-        exceso = np.where(k > 0, np.maximum(fin[np.maximum(k - 1, 0)] - x, 0), 0)
+        km = np.maximum(k - 1, 0)
+        exceso = np.where(k > 0, w[km] * np.maximum(fin[km] - x, 0), 0)
         return acumulado[k] - exceso
 
     b = _segundos(horas)
-    return (cubierto_hasta(b + 3600) - cubierto_hasta(b)) / 3600
+    return hasta(b + 3600) - hasta(b)
 
 
 def regularizar(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
-    """Rejilla horaria UTC: energía, potencia, número de lecturas, cobertura y rango del sensor."""
+    """Rejilla horaria UTC: energía, potencia, número de lecturas, cobertura y rango del sensor.
+
+    Las lecturas con algún valor nulo en el contador, la potencia o la corriente de los
+    conductores se descartan antes de todo (un nulo en el contador vaciaría toda la energía
+    posterior); su número queda en ``horario.attrs["lecturas_nulas"]``.
+    """
     conductores = cfg["sitio"]["conductores"]
     q = cfg["calidad"]
+    columnas = [f"phase_{c}_{v}" for c in conductores
+                for v in ("total_active_energy_wh", "active_power_w", "current_a")]
+    nulas = df[columnas].isna().any(axis=1)
+    df = df[~nulas.to_numpy()]
     energia = energia_por_intervalo(df, cfg)
     horario = energia_horaria(df, energia, cfg)
 
@@ -168,6 +191,9 @@ def regularizar(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     horario["fuera_rango_sensor"] = (agregado["i_max"] > q["corriente_max_sensor_a"]).to_numpy()
     # fracción de lecturas de la hora con alguna corriente sobre el rango (vacía sin lecturas)
     horario["frac_sobre_rango"] = agregado["frac_sobre_rango"].to_numpy()
+    horario["energia_integral_kwh"] = integral_potencia_horaria(
+        df, horario.index, q["factor_cobertura_intervalo"], potencia_kw)
+    horario.attrs["lecturas_nulas"] = int(nulas.sum())
     return horario
 
 
@@ -215,9 +241,52 @@ def marcar_calidad(horario: pd.DataFrame, eventos: pd.DataFrame, cfg: dict) -> p
     return out
 
 
-def marcar_atipicos(df, cfg):
-    """Marca atípicos y lecturas fuera del rango del sensor, sin borrarlos."""
-    raise NotImplementedError("Pendiente: T13")
+def marcar_atipicos(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
+    """Columnas atipico (booleana) y atipico_regla, sin borrar nada (T13).
+
+    Reglas, en este orden (se anota la primera que se cumple):
+
+    - "limite_fisico": energía horaria mayor que calidad.potencia_max_kw × 1 h;
+    - "negativa": energía horaria negativa;
+    - "hampel": |x − m| > calidad.hampel_k × 1,4826 × MAD, con m la mediana de las OTRAS horas
+      de su grupo hora × tipo_dia y MAD la mediana de |x − m| de todas las horas evaluables del
+      mismo tipo de día. Solo se evalúan grupos con al menos calidad.hampel_n_min horas.
+
+      Variante del filtro de Hampel por los grupos pequeños (4 a 6 días por grupo): con la
+      mediana y la MAD de cada grupo, uno de los desvíos es 0 y la MAD de 5 valores es muy
+      inestable, y con ruido gaussiano puro se marcaba el 6,9 % de las horas. Dejando la hora
+      fuera de su propia mediana y tomando la escala de todo el tipo de día (unas 100 horas),
+      la tasa simulada baja a 0,4 % (0,27 % teórico) y un pico de 5 σ se detecta el 84–90 % de
+      las veces con 4–5 horas por grupo.
+
+    Es informativa: solo excluye la hora (usar_entrenamiento = False) si
+    calidad.excluir_atipicos es true, porque puede haber picos reales.
+    """
+    q = cfg["calidad"]
+    out = df.copy()
+    e = out["energia_kwh"]
+    regla = pd.Series("", index=out.index, dtype=object)
+    regla[e > q["potencia_max_kw"]] = "limite_fisico"
+    regla[(regla == "") & (e < 0)] = "negativa"
+
+    def mediana_de_las_otras(x: pd.Series) -> pd.Series:
+        v = x.to_numpy(float)
+        return pd.Series([np.nanmedian(np.delete(v, i)) if len(v) > 1 else np.nan
+                          for i in range(len(v))], index=x.index)
+
+    grupos = out.groupby(["hora", "tipo_dia"])["energia_kwh"]
+    n = grupos.transform("count")
+    evaluable = (n >= q["hampel_n_min"]) & e.notna()
+    desvio = e - grupos.transform(mediana_de_las_otras)
+    escala = desvio.abs().where(evaluable).groupby(out["tipo_dia"]).transform("median")
+    hampel = evaluable & (escala > 0) & (desvio.abs() > q["hampel_k"] * 1.4826 * escala)
+    regla[(regla == "") & hampel.fillna(False)] = "hampel"
+
+    out["atipico"] = (regla != "").to_numpy()
+    out["atipico_regla"] = regla.to_numpy()
+    if q.get("excluir_atipicos", False):
+        out["usar_entrenamiento"] = out["usar_entrenamiento"] & ~out["atipico"]
+    return out
 
 
 # ------------------------------------------------------------------------------ dataset y reporte
@@ -238,6 +307,9 @@ def construir_dataset(cfg: dict, crudos: pd.DataFrame | None = None, eventos=Non
     horario = regularizar(lecturas, cfg)
     horario = marcar_calidad(horario, leer_eventos() if eventos is None else eventos, cfg)
     horario = features.agregar_calendario(horario, cfg)
+    horario = marcar_atipicos(horario, cfg)
+    if horario.attrs.get("lecturas_nulas"):
+        avisos.append(f"{horario.attrs['lecturas_nulas']} lecturas con valores nulos descartadas.")
     if clima is CARGAR:
         clima = features.cargar_clima(cfg, horario.index)
         if clima is not None:
@@ -254,6 +326,31 @@ def construir_dataset(cfg: dict, crudos: pd.DataFrame | None = None, eventos=Non
         avisos.append(f"{sin_clima} horas sin clima porque la descarga no cubre h y h+1 "
                       f"(la primera: {primera:%Y-%m-%d %H:%M} UTC).")
     return ds, avisos
+
+
+def _seccion_atipicos(ds: pd.DataFrame, cfg: dict) -> list[str]:
+    q = cfg["calidad"]
+    at = ds[ds["atipico"]] if "atipico" in ds else ds.iloc[0:0]
+    lineas = [
+        "", "## Atípicos (T13)", "",
+        (f"Límite físico: energía horaria > {q['potencia_max_kw']} kWh o negativa. Filtro de "
+         f"Hampel por hora × tipo de día: |x − mediana de las otras horas del grupo| > "
+         f"{q['hampel_k']} × 1,4826 × MAD del tipo de día, solo en grupos con al menos "
+         f"{q['hampel_n_min']} horas. "
+         "Son informativos: "
+         + ("**se excluyen** del entrenamiento (calidad.excluir_atipicos = true)."
+            if q.get("excluir_atipicos") else
+            "no se excluyen del entrenamiento (calidad.excluir_atipicos = false).")),
+        "",
+    ]
+    if at.empty:
+        return lineas + ["Sin atípicos."]
+    return lineas + [
+        "| hora UTC | hora local | tipo de día | energía (kWh) | regla | marca |",
+        "|---|---|---|---:|---|---|",
+        *[f"| {i:%Y-%m-%d %H:%M} | {r.ts_local:%a %d %b %H:%M} | {r.tipo_dia} | "
+          f"{r.energia_kwh:.2f} | {r.atipico_regla} | {r.marca} |" for i, r in at.iterrows()],
+    ]
 
 
 def informe_calidad(ds: pd.DataFrame, cfg: dict, avisos=()) -> str:
@@ -318,8 +415,131 @@ def informe_calidad(ds: pd.DataFrame, cfg: dict, avisos=()) -> str:
             for d, r in por_dia.iterrows()
         ],
     ]
+    lineas += _seccion_atipicos(ds, cfg)
     if avisos:
         lineas += ["", "## Avisos", "", *[f"- {a}" for a in avisos]]
+    return "\n".join(lineas) + "\n"
+
+
+# ------------------------------------------------------------------- T14: umbrales de calidad
+
+TRAMOS_COBERTURA = [0.0, 0.5, 0.8, 0.9, 0.95, 0.99, 1.0001]
+ETIQUETAS_TRAMOS = ["[0.00, 0.50)", "[0.50, 0.80)", "[0.80, 0.90)", "[0.90, 0.95)",
+                    "[0.95, 0.99)", "[0.99, 1.00]"]
+
+
+def sensibilidad_cobertura(ds: pd.DataFrame, umbrales=None) -> pd.DataFrame:
+    """Horas que se excluirían con cada umbral de cobertura_min_hora, entre las horas que ya
+    pasan las demás reglas (sin evento y no reconstruidas)."""
+    umbrales = np.round(np.arange(0.5, 1.0001, 0.05), 2) if umbrales is None else umbrales
+    elegibles = ds[~ds["evento"] & ~ds["reconstruida"]]
+    filas = []
+    for u in umbrales:
+        excl = elegibles["cobertura"] < u
+        filas.append({"umbral": u, "horas_excluidas": int(excl.sum()),
+                      "pct_horas": 100 * excl.mean() if len(elegibles) else np.nan,
+                      "horas_usables": int((~excl).sum())})
+    return pd.DataFrame(filas)
+
+
+def contador_frente_a_integral(ds: pd.DataFrame) -> pd.DataFrame:
+    """Diferencia relativa entre la energía del contador y la integral de la potencia, por tramo
+    de cobertura. "bruta" usa la integral tal cual (subestima si faltan lecturas); "escalada" la
+    divide por la cobertura (supone que la potencia de los tramos sin lecturas es la media)."""
+    d = ds[(ds["energia_kwh"] > 0) & (ds["cobertura"] > 0)].copy()
+    d["dif_bruta"] = (d["energia_kwh"] - d["energia_integral_kwh"]) / d["energia_kwh"]
+    d["dif_escalada"] = (d["energia_kwh"] - d["energia_integral_kwh"] / d["cobertura"]) / d[
+        "energia_kwh"]
+    d["tramo"] = pd.cut(d["cobertura"], TRAMOS_COBERTURA, right=False, labels=ETIQUETAS_TRAMOS)
+    filas = []
+    for tramo, g in d.groupby("tramo", observed=True):
+        filas.append({
+            "tramo": tramo,
+            "horas": len(g),
+            "dif_bruta_mediana_pct": 100 * g["dif_bruta"].median(),
+            "dif_escalada_mediana_pct": 100 * g["dif_escalada"].median(),
+            "dif_escalada_p90_abs_pct": 100 * g["dif_escalada"].abs().quantile(0.9),
+        })
+    return pd.DataFrame(filas)
+
+
+def informe_umbrales(ds: pd.DataFrame, cfg: dict) -> str:
+    """reports/umbrales_calidad.md: sensibilidad y justificación de cobertura_min_hora y de
+    disparadores.horas_min_dia."""
+    u = cfg["calidad"]["cobertura_min_hora"]
+    hmin = cfg["disparadores"]["horas_min_dia"]
+    sens = sensibilidad_cobertura(ds)
+    comp = contador_frente_a_integral(ds)
+    elegido = sens[np.isclose(sens["umbral"], u)].iloc[0] if np.isclose(sens["umbral"], u).any() \
+        else None
+    altos = comp[comp["tramo"].str.startswith(("[0.90", "[0.95", "[0.99"))]
+    bajos = comp[comp["tramo"].str.startswith(("[0.00", "[0.50", "[0.80"))]
+    util_dia = ds.groupby("dia_operativo").agg(horas=("energia_kwh", "size"),
+                                               util=("usar_entrenamiento", "sum"))
+    completos = util_dia[util_dia["horas"] == 24]
+    bajo_umbral = int((ds["cobertura"] < u).sum())
+
+    def f(v, d=1):
+        return "—" if pd.isna(v) else f"{v:.{d}f}"
+
+    lineas = [
+        "# Umbrales de calidad (T14)",
+        "",
+        "Generado por `uv run python -m oe3.clean`. Provisional: una semana de datos.",
+        "",
+        "## Sensibilidad de `calidad.cobertura_min_hora`",
+        "",
+        ("Horas que se excluirían del entrenamiento con cada umbral, entre las horas sin evento y "
+        "no reconstruidas."),
+        "",
+        "| umbral | horas excluidas | % | horas usables |",
+        "|---:|---:|---:|---:|",
+        *[f"| {r.umbral:.2f} | {r.horas_excluidas} | {f(r.pct_horas)} | {r.horas_usables} |"
+          for r in sens.itertuples()],
+        "",
+        "## Energía del contador frente a la integral de la potencia",
+        "",
+        ("Diferencia relativa (contador − integral) / contador, por tramo de cobertura. La "
+        "integral suma potencia × tiempo cubierto por cada lectura (el mismo tramo de la "
+        "cobertura); la escalada la divide por la cobertura. Si la diferencia escalada es "
+        "pequeña, las lecturas de la hora representan bien su energía."),
+        "",
+        ("| tramo de cobertura | horas | mediana bruta (%) | mediana escalada (%) | "
+        "p90 de |escalada| (%) |"),
+        "|---|---:|---:|---:|---:|",
+        *[f"| {r.tramo} | {r.horas} | {f(r.dif_bruta_mediana_pct, 2)} | "
+          f"{f(r.dif_escalada_mediana_pct, 2)} | {f(r.dif_escalada_p90_abs_pct, 2)} |"
+          for r in comp.itertuples()],
+        "",
+        "## Justificación",
+        "",
+        (f"**cobertura_min_hora = {u}.** "
+         + (f"Con este umbral se excluyen {int(elegido.horas_excluidas)} horas "
+            f"({f(elegido.pct_horas)} % de las elegibles). " if elegido is not None else "")
+         + (f"Todas las horas con cobertura < {u} ({bajo_umbral} horas) ya tienen un evento o "
+            "están reconstruidas, así que hoy el umbral no excluye horas adicionales: actúa como "
+            "red de seguridad para cortes cortos que no lleguen a un evento ni a una frontera "
+            "de hora. " if bajo_umbral and elegido is not None and
+            int(elegido.horas_excluidas) == 0 else "")
+         + (f"En las horas con cobertura ≥ 0,90 la mediana de la diferencia escalada entre el "
+            f"contador y la integral es {f(altos['dif_escalada_mediana_pct'].median(), 2)} % "
+            f"({int(altos['horas'].sum())} horas)"
+            if len(altos) else "No hay horas con cobertura ≥ 0,90 para comparar")
+         + (f", frente a {f(bajos['dif_escalada_mediana_pct'].median(), 2)} % por debajo "
+            f"({int(bajos['horas'].sum())} horas)" if len(bajos) else
+            "; no hay horas por debajo de 0,90 con las que comparar")
+         + ". La energía de la hora sale del contador (no de la integral), así que una cobertura "
+           "baja no la sesga directamente; lo que se pierde es la información de potencia y la "
+           "certeza de que no hubo un evento dentro de la hora. 0,9 deja fuera las horas con más "
+           "de 6 minutos sin lecturas sin perder casi horas útiles."),
+        "",
+        (f"**disparadores.horas_min_dia = {hmin}** ({hmin / 24:.0%} del día). La desviación "
+         "diaria del CUSUM suma las horas utilizables del día: un día con pocas horas suma "
+         "menos y parece un día con menor desviación. Con 20 horas falta como máximo un sexto "
+         f"del día. En los datos, {int((completos['util'] >= hmin).sum())} de {len(completos)} "
+         "días completos cumplen el umbral (horas utilizables por día: "
+         + ", ".join(f"{d}: {int(r.util)}" for d, r in completos.iterrows()) + ")."),
+    ]
     return "\n".join(lineas) + "\n"
 
 
@@ -332,6 +552,8 @@ def main():
     reporte = RAIZ / "reports" / "calidad_dataset.md"
     reporte.parent.mkdir(parents=True, exist_ok=True)
     reporte.write_text(informe_calidad(ds, cfg, avisos), encoding="utf-8")
+    (RAIZ / "reports" / "umbrales_calidad.md").write_text(informe_umbrales(ds, cfg),
+                                                          encoding="utf-8")
     print(f"Dataset: {salida} ({len(ds)} horas)")
     print(f"Reporte: {reporte}")
     for a in avisos:

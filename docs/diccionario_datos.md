@@ -23,9 +23,12 @@ incrementos válidos se forma un contador corregido continuo, que es el que se i
 | `cobertura` | fracción 0–1 | `measured_at`, `sampling_interval_ms` | Cada lectura cubre desde su marca hasta la lectura siguiente, sin pasar de `calidad.factor_cobertura_intervalo` (1,5) × su intervalo de muestreo; se suma lo cubierto dentro de la hora / 3600 s. Si falta el intervalo, se usa la mediana de Δt. |
 | `fuera_rango_sensor` | booleano | `phase_a_current_a`, `phase_c_current_a` | True si alguna corriente de la hora supera `calidad.corriente_max_sensor_a` (100 A, saturación del PZEM-004T). Las corrientes ya incluyen el factor del firmware (A 1,02; C 1,022). **Marca informativa**: no excluye la hora del entrenamiento (ver la limitación al final). |
 | `frac_sobre_rango` | fracción 0–1 | ídem | Lecturas de la hora en que alguna corriente supera `calidad.corriente_max_sensor_a`, divididas por `n_lecturas`. Vacía si la hora no tiene lecturas. |
+| `energia_integral_kwh` | kWh | potencia de las lecturas | Integral de `phase_a_active_power_w + phase_c_active_power_w` sobre el tramo que cubre cada lectura (el mismo de la cobertura). Solo de control: con cobertura < 1 subestima; la energía de la hora sale del contador. |
+| `atipico` | booleano | `energia_kwh` (T13) | True si la hora es atípica por límite físico o por el filtro de Hampel (ver `docs/procedimiento_depuracion.md`, regla 13). Informativa salvo `calidad.excluir_atipicos`. |
+| `atipico_regla` | texto | T13 | `limite_fisico`, `negativa`, `hampel` o vacío. |
 | `evento` | booleano | `eventos.csv` | True si la hora se cruza con un evento de acción "marcar" o "excluir" (un evento sin fin se toma como instantáneo). Los de acción "nota" no marcan. |
 | `marca` | categoría | T11 | Condición de mayor prioridad: `evento` > `reconstruida` > `fuera_rango_sensor` > `ok`. |
-| `usar_entrenamiento` | booleano | T11 | Sin `evento`, no `reconstruida`, `cobertura >= calidad.cobertura_min_hora` (0,9) y `frac_sobre_rango <= calidad.frac_max_sobre_rango` (1,0: ninguna hora se excluye por saturación). |
+| `usar_entrenamiento` | booleano | T11, T13 | Sin `evento`, no `reconstruida`, `cobertura >= calidad.cobertura_min_hora` (0,9), `frac_sobre_rango <= calidad.frac_max_sobre_rango` (1,0: ninguna hora se excluye por saturación) y, solo si `calidad.excluir_atipicos` es true, no `atipico`. |
 | `ts_local` | fecha y hora `America/Bogota` | `hora_utc` (T15) | Inicio de la hora en hora local (`sitio.zona_horaria`). Única conversión de zona del proyecto. |
 | `dia_operativo` | fecha | `ts_local` | Fecha de `ts_local − 06:00` (`sitio.inicio_dia_operativo`): la madrugada pertenece al día en que empezó la noche. |
 | `festivo` | booleano | librería `holidays` | True si `dia_operativo` es festivo de Colombia. |

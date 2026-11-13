@@ -376,7 +376,8 @@ def _numerar(secciones: list[str]) -> tuple[str, str]:
 
 def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md, lb, info,
                     enpi, figuras, disparadores=None, deteccion=None, versiones=None,
-                    residuos_md=None, curva=None, exploratorio=None) -> Path:
+                    residuos_md=None, curva=None, exploratorio=None, suficiencia_md=None,
+                    potencia_md=None) -> Path:
     """Escribe el informe HTML en ``salida`` y devuelve su ruta.
 
     ``disparadores`` = el dict de triggers.evaluar_todo (o la tupla (alertas, estado)),
@@ -454,6 +455,13 @@ def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md,
     if deteccion is not None:
         secciones.append(_seccion_deteccion(deteccion[0], deteccion[1],
                                             figuras.get("f_deteccion"), cfg))
+    if suficiencia_md:
+        secciones.append("<h2 id='suficiencia'>Suficiencia de datos</h2>"
+                         + md_a_html(suficiencia_md, nivel_base=2))
+    if potencia_md:
+        secciones.append("<h2 id='potencia'>Análisis de potencia (temperatura)</h2>"
+                         "<div class='aviso'><strong>Estimación, no certeza.</strong></div>"
+                         + md_a_html(potencia_md, nivel_base=2))
     secciones.append(_seccion_versiones(versiones))
     secciones.append(
         "<h2 id='limitaciones'>Limitaciones</h2>"
@@ -539,6 +547,10 @@ def main(lb=None, info=None):
     plt.close(fig)
     _, rutas_res, residuos_md = diagnostics.main(lb, info.get("version"))
     explora = exploratorio.main()
+
+    def leer(nombre):
+        ruta = reportes / nombre
+        return ruta.read_text(encoding="utf-8") if ruta.exists() else None
     rutas.update(rutas_res)
     salida = generar_informe(
         reportes / "informe_preanalisis.html", cfg=cfg,
@@ -548,7 +560,8 @@ def main(lb=None, info=None):
         seleccion_md=(reportes / "seleccion_modelo.md").read_text(encoding="utf-8"),
         lb=lb, info=info, enpi=tabla_enpi, figuras=rutas, disparadores=disp, deteccion=det,
         versiones=registry.leer_registro(registry.rutas(cfg)[0]), residuos_md=residuos_md,
-        curva=curva, exploratorio=explora)
+        curva=curva, exploratorio=explora, suficiencia_md=leer("suficiencia.md"),
+        potencia_md=leer("potencia.md"))
     print(f"Informe: {salida}")
     return salida
 

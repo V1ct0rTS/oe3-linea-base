@@ -11,7 +11,7 @@ from oe3 import exploratorio, features
 def cfg():
     c = cfg_base()
     c["exploratorio"] = {"percentil_carga_base": 5, "alfa": 0.05,
-                         "umbral_r2_identificabilidad": 0.8}
+                         "r2_max_identificable": 0.8}
     return c
 
 

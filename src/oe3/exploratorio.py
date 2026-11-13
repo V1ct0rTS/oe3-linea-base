@@ -156,7 +156,21 @@ def efecto_clima(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
         "p_decision": [max(ols.pvalues[c], hac.pvalues[c]) for c in ("temp_c", "punto_rocio_c")],
         "rezagos_hac": rezagos,
         "n": int(ols.nobs),
+        # para el análisis de potencia (T41)
+        "desv_residuo": float(np.sqrt(ols.mse_resid)),
+        "desv_x": [float(v[c].std(ddof=1)) for c in ("temp_c", "punto_rocio_c")],
+        "rho1": _rho1_residuos(ols.resid),
+        "dias": int(u.loc[v.index, "dia_operativo"].nunique()),
     })
+
+
+def _rho1_residuos(resid: pd.Series) -> float:
+    """rho1 de los residuos en su serie horaria regular (los huecos no emparejan horas)."""
+    from oe3.diagnostics import estadisticos_residuos
+
+    r = resid.sort_index()
+    serie = r.reindex(pd.date_range(r.index.min(), r.index.max(), freq="h"))
+    return float(estadisticos_residuos(serie)["rho1"])
 
 
 # -------------------------------------------------------------------------------- T22
@@ -165,15 +179,16 @@ def efecto_clima(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
 def tabla_variables(df: pd.DataFrame, por_tipo: pd.DataFrame, r2_hora: float, vif: float,
                     efecto: pd.DataFrame, corr_hr: float | None, cfg: dict) -> pd.DataFrame:
     """Tabla de variables con hipótesis física, evidencia y decisión (umbrales
-    exploratorio.alfa y exploratorio.umbral_r2_identificabilidad)."""
+    exploratorio.alfa y exploratorio.r2_max_identificable)."""
     alfa = cfg["exploratorio"]["alfa"]
-    umbral_r2 = cfg["exploratorio"]["umbral_r2_identificabilidad"]
+    umbral_r2 = cfg["exploratorio"]["r2_max_identificable"]
     from oe3.models import ajustar_m0
 
     u = utilizables(df)
     r2_m0 = 1 - np.sum((u["energia_kwh"] - ajustar_m0(u).predecir(u)) ** 2) / np.sum(
         (u["energia_kwh"] - u["energia_kwh"].mean()) ** 2)
     e = por_tipo.set_index("tipo_dia")["energia_kwh"] if len(por_tipo) else pd.Series(dtype=float)
+    n_tipo = por_tipo.set_index("tipo_dia")["dias"] if len(por_tipo) else pd.Series(dtype=float)
     dias_festivos = int(df.loc[df["festivo"].astype(bool), "dia_operativo"].nunique())
     dentro = u.loc[u["ventana_aires"].astype(bool), "energia_kwh"].mean()
     fuera = u.loc[~u["ventana_aires"].astype(bool), "energia_kwh"].mean()
@@ -198,8 +213,11 @@ def tabla_variables(df: pd.DataFrame, por_tipo: pd.DataFrame, r2_hora: float, vi
          (f"M0 (hora × tipo de día) explica el {r2_m0:.0%} de la varianza horaria (R² en la "
          "muestra)."), "incluida"),
         ("tipo_dia", "Laborable frente a sábado, domingo y festivo: cambia el horario de uso.",
-         (f"energía diaria media: laborable {e.get('laborable', np.nan):.0f} kWh, finde "
-          f"{e.get('finde', np.nan):.0f} kWh (días completos)."), "incluida"),
+         (f"energía diaria media: laborable {e.get('laborable', np.nan):.0f} kWh "
+          f"({int(n_tipo.get('laborable', 0))} días completos), finde "
+          f"{e.get('finde', np.nan):.0f} kWh ({int(n_tipo.get('finde', 0))} días completos); "
+          f"diferencia de {e.get('laborable', np.nan) - e.get('finde', np.nan):+.0f} kWh/día."),
+         "incluida"),
         ("festivo", "Un festivo se comporta como un domingo.",
          f"{dias_festivos} días festivos en los datos; entra a través de tipo_dia.",
          ("no identificable con los datos actuales" if dias_festivos == 0

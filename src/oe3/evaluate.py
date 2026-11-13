@@ -273,15 +273,74 @@ def seleccionar_modelo(matriz: pd.DataFrame, cfg: dict) -> tuple[str, str]:
             f"No hay pliegues válidos para comparar los modelos; se usa {orden[0]}, el más simple "
             "según seleccion.orden_complejidad, hasta que haya días suficientes para la "
             "validación.")
+    validos, nota_clima = _regla_clima(validos, sel, tol)
     mejor = validos["cv_rmse_prueba_media"].min()
     dentro = validos[validos["cv_rmse_prueba_media"] <= mejor + tol]
     rango = dentro["modelo"].map(lambda m: orden.index(m) if m in orden else len(orden))
     elegido = dentro.assign(_rango=rango.to_numpy()).sort_values(
         ["_rango", "cv_rmse_prueba_media"]).iloc[0]
     return elegido["modelo"], (
-        f"Mejor CV(RMSE) de prueba: {mejor:.2f} %. Dentro de la tolerancia de {tol} puntos: "
-        f"{', '.join(dentro['modelo'])}. Se elige {elegido['modelo']}, el más simple según el orden "
-        f"{' < '.join(orden)} (CV(RMSE) {elegido['cv_rmse_prueba_media']:.2f} %).")
+        f"{nota_clima}Mejor CV(RMSE) de prueba: {mejor:.2f} %. Dentro de la tolerancia de {tol} "
+        f"puntos: {', '.join(dentro['modelo'])}. Se elige {elegido['modelo']}, el más simple según "
+        f"el orden {' < '.join(orden)} (CV(RMSE) {elegido['cv_rmse_prueba_media']:.2f} %).")
+
+
+def _regla_clima(validos: pd.DataFrame, sel: dict, tol: float):
+    """Regla de inclusión de las variables climáticas (seleccion.regla_clima).
+
+    Un modelo con clima (regla_clima.modelos_con_clima) solo es candidato si (1) el clima es
+    significativo con OLS y con HAC (columna clima_significativo de la matriz, que calcula
+    evaluate.main con exploratorio.efecto_clima) y (2) su CV(RMSE) fuera de muestra no supera al
+    del mejor modelo sin clima en más de la tolerancia. Si la matriz no trae la columna, la regla
+    no se aplica. Devuelve (candidatos, nota para la explicación).
+    """
+    regla = sel.get("regla_clima") or {}
+    if not regla.get("exigir_significancia") or "clima_significativo" not in validos:
+        return validos, ""
+    con_clima = validos["modelo"].isin(regla["modelos_con_clima"])
+    sin_clima = validos[~con_clima]
+    if sin_clima.empty:
+        return validos, ""
+    if not bool(validos["clima_significativo"].iloc[0]):
+        excluidos = validos.loc[con_clima, "modelo"].tolist()
+        return sin_clima, (f"Clima no significativo (OLS y HAC): se excluyen "
+                           f"{', '.join(excluidos)}. " if excluidos else "")
+    tope = sin_clima["cv_rmse_prueba_media"].min() + tol
+    peores = validos[con_clima & (validos["cv_rmse_prueba_media"] > tope)]
+    if len(peores):
+        return validos.drop(peores.index), (
+            f"Se excluyen {', '.join(peores['modelo'])}: con clima empeoran más de {tol} puntos "
+            "frente al mejor modelo sin clima. ")
+    return validos, ""
+
+
+def anotar_clima(matriz: pd.DataFrame, df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
+    """Columnas clima_significativo (alguna variable climática significativa con OLS y con
+    HAC en los residuos de M0) y clima_detalle, para la regla de inclusión del clima."""
+    from oe3.exploratorio import efecto_clima
+
+    try:
+        ef = efecto_clima(df, cfg)
+    except (ValueError, KeyError, np.linalg.LinAlgError):
+        return matriz.assign(clima_significativo=False, clima_detalle="sin estimación")
+    alfa = cfg["exploratorio"]["alfa"]
+    detalle = "; ".join(f"{r.variable}: p OLS {r.p_ols:.3f}, p HAC {r.p_hac:.3f}"
+                        for r in ef.itertuples())
+    return matriz.assign(clima_significativo=bool((ef["p_decision"] < alfa).any()),
+                         clima_detalle=detalle)
+
+
+def _texto_regla_clima(cfg: dict) -> list[str]:
+    regla = cfg["seleccion"].get("regla_clima")
+    if not regla:
+        return []
+    return ["", (
+        "**Regla de inclusión del clima** (`seleccion.regla_clima`): un modelo con variables "
+        f"climáticas ({', '.join(regla['modelos_con_clima'])}) solo es candidato si temp_c o "
+        "punto_rocio_c son significativas con OLS y con errores robustos a la autocorrelación "
+        f"(HAC), con α = {cfg['exploratorio']['alfa']}, y si ese modelo no empeora fuera de "
+        f"muestra más de {cfg['seleccion']['tolerancia_cvrmse_pp']} puntos frente al mejor "
+        "modelo sin clima.")]
 
 
 def informe_seleccion(modelo: str, explicacion: str, cfg: dict) -> str:
@@ -300,6 +359,7 @@ def informe_seleccion(modelo: str, explicacion: str, cfg: dict) -> str:
         "porcentuales (`seleccion.tolerancia_cvrmse_pp`). Se usa ese orden y no p porque M2 no "
         "tiene un número de parámetros comparable. Sin pliegues válidos se usa el primero del "
         "orden."),
+        *_texto_regla_clima(cfg),
         "",
         "## Modelo elegido",
         "",
@@ -321,6 +381,7 @@ def main(argv=None):
 
     reportes = RAIZ / "reports"
     reportes.mkdir(exist_ok=True)
+    matriz = anotar_clima(matriz, df, cfg)
     matriz.to_csv(reportes / "matriz_modelos.csv", index=False)
     (reportes / "matriz_modelos.md").write_text(
         informe_matriz(matriz, detalle, cfg, ventana, avisos), encoding="utf-8")
