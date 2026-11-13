@@ -49,6 +49,11 @@ validacion:
 seleccion:
   tolerancia_cvrmse_pp: 2           # el modelo más simple dentro de X puntos del mejor
 
+linea_base:                         # T34, T35
+  entrenamiento_inicio: 2026-11-07
+  entrenamiento_fin: 2026-11-11     # tentativo; el periodo de reporte empieza después
+  umbral_sigma: 3
+
 clima:
   fuente: open-meteo
   zona_horaria_descarga: GMT

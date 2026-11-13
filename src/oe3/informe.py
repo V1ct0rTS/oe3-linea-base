@@ -1,0 +1,248 @@
+"""Informe del pre-análisis en un solo HTML con las figuras incrustadas.
+
+Ejecutar ``uv run python -m oe3.informe`` (o todo el flujo con ``uv run python -m oe3``).
+"""
+
+import base64
+import html
+import re
+from datetime import datetime
+from pathlib import Path
+
+import pandas as pd
+
+from oe3.config import RAIZ, cargar_config, ruta_datos
+
+CSS = """
+:root { --tinta:#0b0b0b; --tinta2:#52514e; --borde:#e6e5e0; --fondo:#fcfcfb; --aviso:#fff4e0; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--fondo); color:var(--tinta);
+       font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 64px; }
+h1 { font-size: 1.7rem; margin: 0 0 4px; }
+h2 { font-size: 1.3rem; margin: 40px 0 8px; padding-top: 8px; border-top: 1px solid var(--borde); }
+h3 { font-size: 1.05rem; margin: 22px 0 6px; }
+p, li { color: var(--tinta); }
+.sub { color: var(--tinta2); margin: 0 0 16px; }
+.aviso { background: var(--aviso); border-left: 4px solid #eda100; padding: 10px 14px;
+         margin: 14px 0; }
+nav ol { columns: 2; color: var(--tinta2); }
+table { border-collapse: collapse; margin: 10px 0; font-size: 13px; display: block;
+        overflow-x: auto; max-width: 100%; }
+th, td { border-bottom: 1px solid var(--borde); padding: 4px 10px; text-align: right;
+         white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--tinta2); font-weight: 600; }
+code { background: #f1efe6; padding: 1px 4px; border-radius: 3px; font-size: 0.9em; }
+figure { margin: 16px 0; }
+figure img { max-width: 100%; height: auto; border: 1px solid var(--borde); }
+figcaption { color: var(--tinta2); font-size: 13px; }
+blockquote { margin: 10px 0; padding: 8px 14px; background: var(--aviso);
+             border-left: 4px solid #eda100; }
+"""
+
+
+# ----------------------------------------------------------------- Markdown mínimo → HTML
+
+
+def _inline(texto: str) -> str:
+    texto = html.escape(texto, quote=False)
+    texto = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", texto)
+    return re.sub(r"`(.+?)`", r"<code>\1</code>", texto)
+
+
+def md_a_html(md: str, nivel_base: int = 2, omitir_titulo: bool = True) -> str:
+    """Convierte el Markdown que generan los reportes del proyecto (títulos, párrafos, listas,
+    tablas y citas) a HTML. Los títulos bajan ``nivel_base`` niveles."""
+    lineas = md.splitlines()
+    if omitir_titulo and lineas and lineas[0].startswith("# "):
+        lineas = lineas[1:]
+    out, i = [], 0
+    while i < len(lineas):
+        linea = lineas[i]
+        if not linea.strip():
+            i += 1
+        elif m := re.match(r"^(#+)\s+(.*)", linea):
+            n = min(len(m.group(1)) + nivel_base - 1, 6)
+            out.append(f"<h{n}>{_inline(m.group(2))}</h{n}>")
+            i += 1
+        elif linea.startswith("|"):
+            filas = []
+            while i < len(lineas) and lineas[i].startswith("|"):
+                celdas = [c.strip() for c in lineas[i].strip().strip("|").split("|")]
+                if not all(re.fullmatch(r":?-+:?", c) for c in celdas):
+                    filas.append(celdas)
+                i += 1
+            cab, *cuerpo = filas
+            out.append("<table><thead><tr>" + "".join(f"<th>{_inline(c)}</th>" for c in cab)
+                       + "</tr></thead><tbody>"
+                       + "".join("<tr>" + "".join(f"<td>{_inline(c)}</td>" for c in f) + "</tr>"
+                                 for f in cuerpo)
+                       + "</tbody></table>")
+        elif linea.startswith("- "):
+            items = []
+            while i < len(lineas) and lineas[i].startswith("- "):
+                items.append(f"<li>{_inline(lineas[i][2:])}</li>")
+                i += 1
+            out.append("<ul>" + "".join(items) + "</ul>")
+        elif linea.startswith(">"):
+            bloque = []
+            while i < len(lineas) and lineas[i].startswith(">"):
+                bloque.append(lineas[i].lstrip("> "))
+                i += 1
+            out.append(f"<blockquote>{_inline(' '.join(bloque))}</blockquote>")
+        else:
+            parrafo = []
+            while i < len(lineas) and lineas[i].strip() and not re.match(r"^(#|\||- |>)",
+                                                                          lineas[i]):
+                parrafo.append(lineas[i])
+                i += 1
+            out.append(f"<p>{_inline(' '.join(parrafo))}</p>")
+    return "\n".join(out)
+
+
+# ------------------------------------------------------------------------------- informe
+
+
+def _figura(ruta, pie: str) -> str:
+    datos = base64.b64encode(Path(ruta).read_bytes()).decode("ascii")
+    return (f'<figure><img src="data:image/png;base64,{datos}" alt="{html.escape(pie)}">'
+            f"<figcaption>{html.escape(pie)}</figcaption></figure>")
+
+
+def _tabla_enpi(enpi: pd.DataFrame) -> str:
+    t = pd.DataFrame({
+        "día operativo": [str(d) for d in enpi.index],
+        "periodo": enpi["periodo"],
+        "horas": enpi["horas"],
+        "sin predicción": enpi["horas_sin_prediccion"],
+        "no utilizables": enpi["horas_no_utilizables"],
+        "completo": enpi["completo"].map({True: "sí", False: "no"}),
+        "medida (kWh)": enpi["energia_medida_kwh"].map("{:.1f}".format),
+        "esperada (kWh)": enpi["energia_esperada_kwh"].map("{:.1f}".format),
+        "índice": enpi["indice"].map(lambda v: "—" if pd.isna(v) else f"{v:.3f}"),
+        "desviación (kWh)": enpi["desviacion_kwh"].map("{:+.1f}".format),
+        "acumulada (kWh)": enpi["desviacion_acumulada_kwh"].map(
+            lambda v: "—" if pd.isna(v) else f"{v:+.1f}"),
+    })
+    return t.to_html(index=False, border=0, escape=True)
+
+
+def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md, lb, info,
+                    enpi, figuras) -> Path:
+    """Escribe el informe HTML en ``salida`` y devuelve su ruta."""
+    salida = Path(salida)
+    rep = lb[lb["periodo"] == "reporte"]
+    ent = lb[lb["periodo"] == "entrenamiento"]
+    dias = lb["dia_operativo"].nunique()
+    pliegues = int(matriz["n_pliegues"].max()) if len(matriz) else 0
+    cusum_final = rep["cusum_kwh"].iloc[-1] if len(rep) else float("nan")
+    lb_cfg = cfg["linea_base"]
+    rango = "; ".join(f"{v}: {lo:.1f} a {hi:.1f} °C" for v, (lo, hi) in info["rango"].items())
+
+    secciones = []
+    secciones.append(
+        "<h2 id='datos'>1. Datos y calidad</h2>"
+        + md_a_html(calidad_md, nivel_base=2)
+        + _figura(figuras["e_perfil_potencia"],
+                  "Perfil horario medio de potencia por tipo de día; en gris, la ventana de los "
+                  "aires según config.yaml. Las horas de mediodía laborable incluyen lecturas "
+                  "saturadas del sensor (por encima de 100 A)."))
+    secciones.append("<h2 id='modelos'>2. Modelos y matriz comparativa</h2>"
+                     + md_a_html(matriz_md, nivel_base=2))
+    secciones.append("<h2 id='seleccion'>3. Modelo seleccionado</h2>"
+                     + md_a_html(seleccion_md, nivel_base=2))
+    secciones.append(
+        "<h2 id='linea-base'>4. Línea base y CUSUM</h2>"
+        f"<ul><li>Modelo: <strong>{info['modelo']}</strong> (p = {info['p']}).</li>"
+        f"<li>Entrenamiento: días operativos {lb_cfg['entrenamiento_inicio']} a "
+        f"{lb_cfg['entrenamiento_fin']}; {info['horas_entrenamiento']} horas utilizables de "
+        f"{len(ent)}.</li>"
+        f"<li>Reporte: {info['horas_reporte']} horas, desde el día operativo siguiente al fin "
+        "del entrenamiento.</li>"
+        f"<li>Desviación estándar de los residuos de entrenamiento: {info['sigma_kwh']:.2f} kWh; "
+        f"banda de ±{lb_cfg['umbral_sigma']}σ = ±{lb_cfg['umbral_sigma'] * info['sigma_kwh']:.2f}"
+        f" kWh. Horas del reporte fuera de la banda: {int(rep['fuera_banda'].sum())}.</li>"
+        f"<li>CUSUM al final del reporte: {cusum_final:+.1f} kWh (positivo = se consumió más de "
+        "lo esperado).</li>"
+        f"<li>Rango de aplicabilidad (90 % del mínimo a 110 % del máximo del entrenamiento): "
+        f"{html.escape(rango)}.</li>"
+        f"<li>Horas sin predicción (combinación hora × tipo de día no vista): "
+        f"{info['horas_sin_prediccion']}.</li></ul>"
+        + _figura(figuras["a_energia_observada_esperada"],
+                  "Energía horaria observada y esperada; fondo gris oscuro = entrenamiento, "
+                  "gris claro = reporte.")
+        + _figura(figuras["b_cusum"], "Desviación acumulada en el periodo de reporte.")
+        + _figura(figuras["c_residuos_entrenamiento"],
+                  "Residuos de las horas utilizables del entrenamiento."))
+    secciones.append(
+        "<h2 id='enpi'>5. EnPI diario</h2>"
+        "<p>Índice = energía medida / energía esperada en las horas con predicción. Un día es "
+        "completo si tiene 24 horas, todas con predicción y utilizables.</p>"
+        + _tabla_enpi(enpi)
+        + _figura(figuras["d_enpi_diario"], "EnPI diario por día operativo."))
+    secciones.append(
+        "<h2 id='limitaciones'>6. Limitaciones</h2>"
+        "<div class='aviso'><strong>Resultados provisionales.</strong> Todavía no hay datos "
+        "suficientes para validar ni seleccionar la línea base; las cifras sirven para revisar "
+        "el procedimiento, no para sacar conclusiones.</div>"
+        f"<ul><li>Días operativos con datos: {dias} (del {lb['dia_operativo'].min()} al "
+        f"{lb['dia_operativo'].max()}; los extremos están incompletos).</li>"
+        f"<li>Pliegues de validación con la configuración actual: {pliegues} (ventana inicial "
+        f"{cfg['validacion']['ventana_inicial_dias']} días).</li>"
+        f"<li>Horas fuera del rango de aplicabilidad del clima: "
+        f"{int(lb['fuera_de_rango'].sum())} (en el reporte: {int(rep['fuera_de_rango'].sum())})."
+        "</li>"
+        f"<li>Horas con corriente por encima del rango del sensor: "
+        f"{int(lb['fuera_rango_sensor'].sum())}; su energía medida está subestimada.</li>"
+        f"<li>Horas sin predicción: {info['horas_sin_prediccion']}; horas no utilizables "
+        f"(eventos, reconstruidas, sensor o cobertura): "
+        f"{int((~lb['usar_entrenamiento'].astype(bool)).sum())}.</li>"
+        "<li>El periodo de entrenamiento de la línea base es tentativo "
+        "(<code>linea_base.entrenamiento_fin</code>).</li></ul>")
+
+    indice = "".join(f"<li><a href='#{a}'>{t}</a></li>" for a, t in [
+        ("datos", "Datos y calidad"), ("modelos", "Modelos y matriz comparativa"),
+        ("seleccion", "Modelo seleccionado"), ("linea-base", "Línea base y CUSUM"),
+        ("enpi", "EnPI diario"), ("limitaciones", "Limitaciones")])
+    documento = (
+        "<!doctype html><html lang='es'><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+        f"<title>Pre-análisis OE3</title><style>{CSS}</style></head><body><main>"
+        "<h1>Pre-análisis OE3: línea base y EnPI</h1>"
+        f"<p class='sub'>ARMSTRONG-001 · generado el {datetime.now():%Y-%m-%d %H:%M} con "
+        "<code>uv run python -m oe3</code></p>"
+        "<div class='aviso'><strong>Resultados provisionales:</strong> pocos días de datos y "
+        "sin pliegues de validación suficientes. Ver la sección de limitaciones.</div>"
+        f"<nav><ol>{indice}</ol></nav>" + "".join(secciones) + "</main></body></html>")
+    salida.parent.mkdir(parents=True, exist_ok=True)
+    salida.write_text(documento, encoding="utf-8")
+    return salida
+
+
+def main(lb=None, info=None, modelo=None):
+    """Lee los productos del flujo y escribe reports/informe_preanalisis.html."""
+    from oe3 import baseline, enpi, figuras
+
+    cfg = cargar_config()
+    reportes = RAIZ / "reports"
+    if lb is None or info is None:
+        lb, info = baseline.construir_linea_base(
+            pd.read_parquet(ruta_datos(cfg, "procesados") / "dataset_horario.parquet"), cfg,
+            modelo or baseline.seleccionar_modelo(
+                pd.read_csv(reportes / "matriz_modelos.csv"), cfg)[0])
+    tabla_enpi = enpi.calcular_enpi(lb)
+    rutas = figuras.guardar_figuras(lb, tabla_enpi, cfg, info["modelo"], reportes / "figuras")
+    salida = generar_informe(
+        reportes / "informe_preanalisis.html", cfg=cfg,
+        calidad_md=(reportes / "calidad_dataset.md").read_text(encoding="utf-8"),
+        matriz=pd.read_csv(reportes / "matriz_modelos.csv"),
+        matriz_md=(reportes / "matriz_modelos.md").read_text(encoding="utf-8"),
+        seleccion_md=(reportes / "seleccion_modelo.md").read_text(encoding="utf-8"),
+        lb=lb, info=info, enpi=tabla_enpi, figuras=rutas)
+    print(f"Informe: {salida}")
+    return salida
+
+
+if __name__ == "__main__":
+    main()

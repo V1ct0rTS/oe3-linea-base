@@ -210,6 +210,54 @@ def informe_matriz(matriz, detalle, cfg, ventana_usada, avisos=()) -> str:
     return "\n".join(lineas) + "\n"
 
 
+MODELO_POR_DEFECTO = "M0"
+
+
+def seleccionar_modelo(matriz: pd.DataFrame, cfg: dict) -> tuple[str, str]:
+    """Regla de selección (T33). Devuelve (modelo, explicación).
+
+    Entre los modelos con pliegues válidos (n_pliegues > 0 y CV(RMSE) de prueba finito), se elige
+    el de menos parámetros cuyo CV(RMSE) medio de prueba no supere al mejor en más de
+    seleccion.tolerancia_cvrmse_pp puntos porcentuales; si empatan en parámetros, el de menor
+    CV(RMSE). Sin pliegues válidos se usa M0, el modelo más simple.
+    """
+    tol = cfg["seleccion"]["tolerancia_cvrmse_pp"]
+    validos = matriz[(matriz["n_pliegues"] > 0) & np.isfinite(matriz["cv_rmse_prueba_media"])]
+    if validos.empty:
+        return MODELO_POR_DEFECTO, (
+            f"No hay pliegues válidos para comparar los modelos; se usa {MODELO_POR_DEFECTO}, "
+            "el más simple, hasta que haya días suficientes para la validación.")
+    mejor = validos["cv_rmse_prueba_media"].min()
+    dentro = validos[validos["cv_rmse_prueba_media"] <= mejor + tol]
+    elegido = dentro.sort_values(["p", "cv_rmse_prueba_media"]).iloc[0]
+    return elegido["modelo"], (
+        f"Mejor CV(RMSE) de prueba: {mejor:.2f} %. Dentro de la tolerancia de {tol} puntos: "
+        f"{', '.join(dentro['modelo'])}. Se elige {elegido['modelo']} (p = {int(elegido['p'])}, "
+        f"CV(RMSE) {elegido['cv_rmse_prueba_media']:.2f} %).")
+
+
+def informe_seleccion(modelo: str, explicacion: str, cfg: dict) -> str:
+    """Regla y modelo elegido en Markdown."""
+    return "\n".join([
+        "# Selección del modelo",
+        "",
+        "Generado por `uv run python -m oe3.evaluate` a partir de `reports/matriz_modelos.csv`.",
+        "",
+        "## Regla",
+        "",
+        ("Entre los modelos con pliegues válidos de la validación por origen móvil, se elige el de "
+        "menos parámetros (p) cuyo CV(RMSE) medio de prueba no supere al mejor en más de "
+        f"{cfg['seleccion']['tolerancia_cvrmse_pp']} puntos porcentuales "
+        "(`seleccion.tolerancia_cvrmse_pp`). Si empatan en p, el de menor CV(RMSE). Sin pliegues "
+        f"válidos se usa {MODELO_POR_DEFECTO}."),
+        "",
+        "## Modelo elegido",
+        "",
+        f"**{modelo}**. {explicacion}",
+        "",
+    ])
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Validación por origen móvil de M0 y M1.")
     parser.add_argument("--ventana-inicial", type=int, default=None,
@@ -227,12 +275,17 @@ def main(argv=None):
     (reportes / "matriz_modelos.md").write_text(
         informe_matriz(matriz, detalle, cfg, ventana, avisos), encoding="utf-8")
     predicciones.to_parquet(ruta_datos(cfg, "procesados") / "predicciones.parquet", index=False)
+    modelo, explicacion = seleccionar_modelo(matriz, cfg)
+    (reportes / "seleccion_modelo.md").write_text(
+        informe_seleccion(modelo, explicacion, cfg), encoding="utf-8")
 
     print(f"Pliegues: {int(matriz['n_pliegues'].max()) if len(matriz) else 0} "
           f"(ventana inicial {ventana} días)")
     for a in avisos:
         print(f"AVISO: {a}")
     print(f"Matriz: {reportes / 'matriz_modelos.md'}")
+    print(f"Modelo seleccionado: {modelo}. {explicacion}")
+    return modelo
 
 
 if __name__ == "__main__":
