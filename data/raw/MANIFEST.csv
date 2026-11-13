@@ -1,1 +1,2 @@
 archivo,sha256,origen,fecha_extraccion,filas,notas
+Explore-data-2026-11-13 10_17_30.csv,12415458cc3c2ef466cdb7c8d1392017ef23cbc82d6de6d1458112ecff2a6cca,grafana-export,2026-11-13T10:17:30-05:00,141166,"UTF-8 separado por comas (no UTF-16/TSV). meter_id 1: 114005 filas, 2026-11-06T22:14:02Z a 2026-11-13T15:12:51Z; meter_id 2: 27161 filas, 2026-11-09T17:33:21Z a 2026-11-13T15:17:03Z"

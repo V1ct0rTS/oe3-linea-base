@@ -33,6 +33,10 @@ horario:                            # horario establecido de los aires (T06)
 calidad:
   cobertura_min_hora: 0.9           # tentativo, justificar en T14
   corriente_max_sensor_a: 100       # rango del PZEM-004T; por encima se marca "fuera_rango_sensor"
+  potencia_max_kw: 30               # tentativo (T10): tope físico para saltos del contador; máx. observada 22,2 kW
+  margen_salto_wh: 20               # tentativo (T10): resolución del contador (1 Wh por conductor) y desfase de marcas
+  distancia_max_frontera_min: 5     # T10: sin lectura a menos de esto de una frontera, la hora es "reconstruida"
+  factor_cobertura_intervalo: 1.5   # T11: cada lectura cubre hasta 1,5 veces su intervalo de muestreo
 
 suficiencia:
   obs_min_por_franja: 4             # para pasar de hora × tipo de día a hora de la semana
