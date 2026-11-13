@@ -138,6 +138,9 @@ def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md,
     dias = lb["dia_operativo"].nunique()
     pliegues = int(matriz["n_pliegues"].max()) if len(matriz) else 0
     cusum_final = rep["cusum_kwh"].iloc[-1] if len(rep) else float("nan")
+    saturadas = lb["fuera_rango_sensor"].astype(bool)
+    frac_saturada = (lb.loc[saturadas, "frac_sobre_rango"].mean()
+                     if "frac_sobre_rango" in lb and saturadas.any() else 0.0)
     lb_cfg = cfg["linea_base"]
     rango = "; ".join(f"{v}: {lo:.1f} a {hi:.1f} °C" for v, (lo, hi) in info["rango"].items())
 
@@ -148,7 +151,7 @@ def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md,
         + _figura(figuras["e_perfil_potencia"],
                   "Perfil horario medio de potencia por tipo de día; en gris, la ventana de los "
                   "aires según config.yaml. Las horas de mediodía laborable incluyen lecturas "
-                  "saturadas del sensor (por encima de 100 A)."))
+                  "saturadas del sensor (por encima de 100 A), ligeramente subestimadas."))
     secciones.append("<h2 id='modelos'>2. Modelos y matriz comparativa</h2>"
                      + md_a_html(matriz_md, nivel_base=2))
     secciones.append("<h2 id='seleccion'>3. Modelo seleccionado</h2>"
@@ -166,8 +169,8 @@ def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md,
         f" kWh. Horas del reporte fuera de la banda: {int(rep['fuera_banda'].sum())}.</li>"
         f"<li>CUSUM al final del reporte: {cusum_final:+.1f} kWh (positivo = se consumió más de "
         "lo esperado). Solo acumula horas utilizables: las no utilizables (eventos, "
-        "reconstruidas, sensor fuera de rango o cobertura baja) y las sin predicción aportan 0."
-        "</li>"
+        "reconstruidas o cobertura baja) y las sin predicción aportan 0. Las horas con el sensor "
+        "saturado sí se acumulan.</li>"
         f"<li>Rango de aplicabilidad (90 % del mínimo a 110 % del máximo del entrenamiento): "
         f"{html.escape(rango)}.</li>"
         f"<li>Horas sin predicción (combinación hora × tipo de día no vista): "
@@ -199,10 +202,15 @@ def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md,
         f"<li>Horas fuera del rango de aplicabilidad del clima: "
         f"{int(lb['fuera_de_rango'].sum())} (en el reporte: {int(rep['fuera_de_rango'].sum())})."
         "</li>"
-        f"<li>Horas con corriente por encima del rango del sensor: "
-        f"{int(lb['fuera_rango_sensor'].sum())}; su energía medida está subestimada.</li>"
+        f"<li><strong>Saturación del sensor.</strong> {int(lb['fuera_rango_sensor'].sum())} horas "
+        "tienen lecturas por encima de los 100 A del PZEM-004T (mediodía laborable); en ellas, "
+        f"en promedio, el {100 * frac_saturada:.0f} % de las lecturas está saturado. En esas "
+        "lecturas el PZEM subestima la corriente entre ~1 % y ~3 %, y hasta ~11 % en el pico "
+        "máximo, según la comparación con el canal C del Shelly. Estas horas se usan para "
+        "entrenar (la marca es informativa) para que la línea base cubra la franja del mediodía; "
+        "su energía medida y la esperada quedan ligeramente subestimadas.</li>"
         f"<li>Horas sin predicción: {info['horas_sin_prediccion']}; horas no utilizables "
-        f"(eventos, reconstruidas, sensor o cobertura): "
+        f"(eventos, reconstruidas o cobertura baja): "
         f"{int((~lb['usar_entrenamiento'].astype(bool)).sum())}.</li>"
         "<li>El periodo de entrenamiento de la línea base es tentativo "
         "(<code>linea_base.entrenamiento_fin</code>).</li></ul>")

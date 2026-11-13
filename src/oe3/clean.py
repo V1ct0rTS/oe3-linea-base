@@ -149,13 +149,16 @@ def regularizar(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     hora = df.index.floor("h")
     potencia_kw = _potencia_w(df, conductores) / 1000
     corriente_max = df[[f"phase_{c}_current_a" for c in conductores]].max(axis=1)
+    sobre_rango = (corriente_max > q["corriente_max_sensor_a"]).astype(float)
     agregado = pd.DataFrame(
-        {"p": potencia_kw.to_numpy(), "i": corriente_max.to_numpy()}, index=hora
+        {"p": potencia_kw.to_numpy(), "i": corriente_max.to_numpy(),
+         "sobre": sobre_rango.to_numpy()}, index=hora
     ).groupby(level=0).agg(
         p_media_kw=("p", "mean"),
         p_max_kw=("p", "max"),
         n_lecturas=("p", "size"),
         i_max=("i", "max"),
+        frac_sobre_rango=("sobre", "mean"),
     ).reindex(horario.index)
 
     horario["p_media_kw"] = agregado["p_media_kw"]
@@ -163,6 +166,8 @@ def regularizar(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     horario["n_lecturas"] = agregado["n_lecturas"].fillna(0).astype(int)
     horario["cobertura"] = cobertura_horaria(df, horario.index, q["factor_cobertura_intervalo"])
     horario["fuera_rango_sensor"] = (agregado["i_max"] > q["corriente_max_sensor_a"]).to_numpy()
+    # fracción de lecturas de la hora con alguna corriente sobre el rango (vacía sin lecturas)
+    horario["frac_sobre_rango"] = agregado["frac_sobre_rango"].to_numpy()
     return horario
 
 
@@ -180,6 +185,11 @@ def marcar_calidad(horario: pd.DataFrame, eventos: pd.DataFrame, cfg: dict) -> p
     sin fin se toma como instantáneo). Si una hora cumple varias condiciones, marca guarda la de
     mayor prioridad: evento > reconstruida > fuera_rango_sensor > ok; las columnas booleanas
     conservan todas.
+
+    usar_entrenamiento: sin evento, no reconstruida, cobertura >= calidad.cobertura_min_hora y
+    frac_sobre_rango <= calidad.frac_max_sobre_rango. La saturación del sensor
+    (fuera_rango_sensor) es una marca informativa: solo excluye la hora si la fracción de
+    lecturas saturadas supera ese umbral (con 1.0 no excluye ninguna).
     """
     out = horario.copy()
     ini_h = out.index
@@ -196,8 +206,11 @@ def marcar_calidad(horario: pd.DataFrame, eventos: pd.DataFrame, cfg: dict) -> p
         ["evento", "reconstruida", "fuera_rango_sensor"],
         default="ok",
     )
-    out["usar_entrenamiento"] = (out["marca"] == "ok") & (
-        out["cobertura"] >= cfg["calidad"]["cobertura_min_hora"]
+    q = cfg["calidad"]
+    saturada = (out["frac_sobre_rango"] > q["frac_max_sobre_rango"]).to_numpy()
+    out["usar_entrenamiento"] = (
+        ~out["evento"].to_numpy() & ~out["reconstruida"].to_numpy()
+        & (out["cobertura"] >= q["cobertura_min_hora"]).to_numpy() & ~saturada
     )
     return out
 
@@ -255,6 +268,8 @@ def informe_calidad(ds: pd.DataFrame, cfg: dict, avisos=()) -> str:
         energia_kwh=("energia_kwh", "sum"),
     )
     q = cfg["calidad"]
+    cobertura_baja = int((~ds["evento"] & ~ds["reconstruida"]
+                          & (ds["cobertura"] < q["cobertura_min_hora"])).sum())
     lineas = [
         "# Calidad del dataset horario",
         "",
@@ -265,15 +280,21 @@ def informe_calidad(ds: pd.DataFrame, cfg: dict, avisos=()) -> str:
         f"{ds.index[-1] + pd.Timedelta(hours=1):%Y-%m-%d %H:%M}"),
         f"- Horas totales: {len(ds)}",
         (f"- Horas usables para entrenar: {int(ds['usar_entrenamiento'].sum())} "
-        f"(marca ok y cobertura ≥ {q['cobertura_min_hora']})"),
-        (f"- Horas con marca ok pero cobertura < {q['cobertura_min_hora']}: "
-        f"{int(((ds['marca'] == 'ok') & ~ds['usar_entrenamiento']).sum())}"),
+        f"(sin evento, no reconstruidas, cobertura ≥ {q['cobertura_min_hora']} y fracción de "
+        f"lecturas saturadas ≤ {q['frac_max_sobre_rango']})"),
+        (f"- Horas sin evento ni reconstrucción pero con cobertura < "
+        f"{q['cobertura_min_hora']}: {cobertura_baja}"),
+        (f"- Horas con lecturas sobre el rango del sensor (fuera_rango_sensor, informativa): "
+        f"{int(ds['fuera_rango_sensor'].sum())}; fracción media de lecturas saturadas en ellas: "
+        f"{ds.loc[ds['fuera_rango_sensor'], 'frac_sobre_rango'].mean():.3f}"),
         f"- Energía total: {ds['energia_kwh'].sum():.1f} kWh",
         "",
         "## Horas por marca",
         "",
         ("Si una hora cumple varias condiciones, la marca es la de mayor prioridad "
-        "(evento > reconstruida > fuera_rango_sensor > ok)."),
+        "(evento > reconstruida > fuera_rango_sensor > ok). fuera_rango_sensor es informativa: "
+        "la hora se usa para entrenar salvo que la fracción de lecturas saturadas supere "
+        f"calidad.frac_max_sobre_rango ({q['frac_max_sobre_rango']})."),
         "",
         "| marca | horas |",
         "|---|---:|",

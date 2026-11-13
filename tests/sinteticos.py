@@ -19,6 +19,7 @@ CFG = {
     "calidad": {
         "cobertura_min_hora": 0.9,
         "corriente_max_sensor_a": 100,
+        "frac_max_sobre_rango": 1.0,
         "potencia_max_kw": 30,
         "margen_salto_wh": 20,
         "distancia_max_frontera_min": 5,

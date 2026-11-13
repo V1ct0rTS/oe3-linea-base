@@ -21,15 +21,29 @@ incrementos válidos se forma un contador corregido continuo, que es el que se i
 | `p_max_kw` | kW | ídem | Máximo de las lecturas de la hora. Depende del intervalo de muestreo: no es comparable antes y después del cambio de 5 s a 2 s (12 nov, ver `eventos.csv`). |
 | `n_lecturas` | número | crudo | Lecturas con marca de tiempo en [h, h+1). |
 | `cobertura` | fracción 0–1 | `measured_at`, `sampling_interval_ms` | Cada lectura cubre desde su marca hasta la lectura siguiente, sin pasar de `calidad.factor_cobertura_intervalo` (1,5) × su intervalo de muestreo; se suma lo cubierto dentro de la hora / 3600 s. Si falta el intervalo, se usa la mediana de Δt. |
-| `fuera_rango_sensor` | booleano | `phase_a_current_a`, `phase_c_current_a` | True si alguna corriente de la hora supera `calidad.corriente_max_sensor_a` (100 A, saturación del PZEM-004T). Las corrientes ya incluyen el factor del firmware (A 1,02; C 1,022). |
+| `fuera_rango_sensor` | booleano | `phase_a_current_a`, `phase_c_current_a` | True si alguna corriente de la hora supera `calidad.corriente_max_sensor_a` (100 A, saturación del PZEM-004T). Las corrientes ya incluyen el factor del firmware (A 1,02; C 1,022). **Marca informativa**: no excluye la hora del entrenamiento (ver la limitación al final). |
+| `frac_sobre_rango` | fracción 0–1 | ídem | Lecturas de la hora en que alguna corriente supera `calidad.corriente_max_sensor_a`, divididas por `n_lecturas`. Vacía si la hora no tiene lecturas. |
 | `evento` | booleano | `eventos.csv` | True si la hora se cruza con un evento de acción "marcar" o "excluir" (un evento sin fin se toma como instantáneo). Los de acción "nota" no marcan. |
 | `marca` | categoría | T11 | Condición de mayor prioridad: `evento` > `reconstruida` > `fuera_rango_sensor` > `ok`. |
-| `usar_entrenamiento` | booleano | T11 | `marca == "ok"` y `cobertura >= calidad.cobertura_min_hora` (0,9). |
+| `usar_entrenamiento` | booleano | T11 | Sin `evento`, no `reconstruida`, `cobertura >= calidad.cobertura_min_hora` (0,9) y `frac_sobre_rango <= calidad.frac_max_sobre_rango` (1,0: ninguna hora se excluye por saturación). |
 | `ts_local` | fecha y hora `America/Bogota` | `hora_utc` (T15) | Inicio de la hora en hora local (`sitio.zona_horaria`). Única conversión de zona del proyecto. |
 | `dia_operativo` | fecha | `ts_local` | Fecha de `ts_local − 06:00` (`sitio.inicio_dia_operativo`): la madrugada pertenece al día en que empezó la noche. |
 | `festivo` | booleano | librería `holidays` | True si `dia_operativo` es festivo de Colombia. |
 | `tipo_dia` | categoría | `dia_operativo` | `finde` si `dia_operativo` es sábado, domingo o festivo; si no, `laborable`. |
 | `hora` | 0–23 | `ts_local` | Hora local de inicio de la fila. |
 | `ventana_aires` | booleano | `horario.*` | True si `ts_local` (inicio de la hora) cae en alguna franja del horario de su `tipo_dia`; franjas [inicio, fin), y si fin ≤ inicio la franja cruza la medianoche (p. ej. 20:00–03:00). |
-| `temp_c` | °C | Open-Meteo `temperature_2m` (T07): último registro `open-meteo*` de `MANIFEST.csv`, leído con `temperatura.leer_clima` tras verificar su sha256 | Promedio de los valores instantáneos en h y h+1 (UTC). Vacía si falta alguno de los dos; el reporte de calidad avisa cuántas horas quedan sin clima. |
+| `temp_c` | °C | Open-Meteo `temperature_2m` (T07): la descarga `open-meteo*` más reciente de `MANIFEST.csv` que cubre el dataset, leída con `temperatura.leer_clima` tras verificar su sha256 | Promedio de los valores instantáneos en h y h+1 (UTC). Vacía si falta alguno de los dos; el reporte de calidad indica el archivo usado y cuántas horas quedan sin clima. |
 | `punto_rocio_c` | °C | Open-Meteo `dew_point_2m` (T07) | Ídem. |
+
+## Limitación: saturación del PZEM-004T
+
+El PZEM-004T mide hasta 100 A y en los días laborables lo supera todos los días al mediodía
+(12:00–14:00 local, uso de los aires). En esas lecturas subestima la corriente, y con ella la
+potencia y la energía: entre ~1 % y ~3 %, y hasta ~11 % en el pico máximo, según la comparación con
+el canal C del SHELLY-001 (conductor C).
+
+Si esas horas se excluyeran, la línea base nunca vería la franja del mediodía laborable y no podría
+predecirla. Por eso `fuera_rango_sensor` es solo informativa y las horas saturadas se usan para
+entrenar, con su energía medida tal cual (ligeramente subestimada). `frac_sobre_rango` permite
+excluirlas más adelante si se decide: basta bajar `calidad.frac_max_sobre_rango` (por ejemplo, a
+0,5 para excluir las horas con más de la mitad de las lecturas saturadas).

@@ -13,8 +13,8 @@ Generado por `uv run python -m oe3.evaluate`. Validación por origen móvil: ven
 
 | modelo | p | horas | CV(RMSE) | NMBE | R² | MAE |
 |---|---:|---:|---:|---:|---:|---:|
-| M0 | 46 | 128 | 19.33 | 0.00 | 0.86 | 0.89 |
-| M1 | 48 | 128 | 19.27 | 0.00 | 0.86 | 0.86 |
+| M0 | 48 | 138 | 17.93 | 0.00 | 0.89 | 0.89 |
+| M1 | 50 | 138 | 17.93 | 0.00 | 0.89 | 0.88 |
 
 ## Avisos
 

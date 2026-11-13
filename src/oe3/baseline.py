@@ -35,10 +35,9 @@ def energia_esperada(modelo, df: pd.DataFrame, umbral_sigma: float, sigma: float
 
     ``df`` debe traer las columnas ``periodo`` y ``usar_entrenamiento``. El CUSUM acumula, en
     orden temporal, las desviaciones de las horas utilizables del periodo de reporte; una hora
-    no utilizable (evento, reconstruida, sensor fuera de rango o cobertura baja) o sin predicción
-    aporta 0 (el CUSUM se mantiene), y las horas fuera del periodo de reporte quedan vacías.
-    Así un corte de energía o una saturación del sensor no se confunden con un cambio de
-    desempeño. fuera_banda es
+    no utilizable (evento, reconstruida o cobertura baja; ver clean.marcar_calidad) o sin
+    predicción aporta 0 (el CUSUM se mantiene), y las horas fuera del periodo de reporte quedan
+    vacías. Así un corte de energía no se confunde con un cambio de desempeño. fuera_banda es
     |desviación| > umbral_sigma × sigma, con sigma la desviación estándar de los residuos de
     entrenamiento.
     """

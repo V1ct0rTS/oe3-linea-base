@@ -97,7 +97,31 @@ def test_marcas_eventos_y_usar_entrenamiento():
     })
     m = clean.marcar_calidad(h, eventos, cfg())
     assert m["marca"].tolist() == ["evento", "evento", "fuera_rango_sensor", "ok", "ok"]
-    assert m["usar_entrenamiento"].tolist() == [False, False, False, False, True]
+    # la saturación del sensor es informativa: la hora de las 02:00 sí se usa;
+    # la de las 03:00 no, por cobertura baja
+    assert m["usar_entrenamiento"].tolist() == [False, False, True, False, True]
+
+
+def test_hora_con_lecturas_sobre_rango_es_informativa_y_se_usa():
+    df = lecturas(horas=2)  # 10 s: 360 lecturas por hora
+    sobre = (df.index >= _hora("2026-11-10 01:10")) & (df.index < _hora("2026-11-10 01:40"))
+    df.loc[sobre, "phase_c_current_a"] = 104.0  # 180 lecturas saturadas: la mitad de la hora
+    df.loc[_hora("2026-11-10 00:30"), "phase_a_current_a"] = 100.0  # justo en el límite: no
+    h = clean.marcar_calidad(clean.regularizar(df, cfg()), sin_eventos(), cfg())
+    assert h["fuera_rango_sensor"].tolist() == [False, True]
+    assert h["frac_sobre_rango"].to_numpy() == pytest.approx([0.0, 180 / 360])
+    assert h["marca"].tolist() == ["ok", "fuera_rango_sensor"]
+    assert h["usar_entrenamiento"].tolist() == [True, True]
+
+
+def test_umbral_de_fraccion_saturada_excluye_si_se_baja():
+    df = lecturas(horas=2)
+    sobre = (df.index >= _hora("2026-11-10 01:10")) & (df.index < _hora("2026-11-10 01:40"))
+    df.loc[sobre, "phase_c_current_a"] = 104.0
+    c = cfg()
+    c["calidad"]["frac_max_sobre_rango"] = 0.25
+    h = clean.marcar_calidad(clean.regularizar(df, c), sin_eventos(), c)
+    assert h["usar_entrenamiento"].tolist() == [True, False]
 
 
 def test_energia_diaria_coincide_con_el_contador_entre_medianoches():
