@@ -35,3 +35,7 @@ Los días de los extremos están incompletos (menos de 24 horas).
 | 2026-11-11 | laborable | 24 | 0.973 | 19 | 257.6 |
 | 2026-11-12 | laborable | 24 | 0.944 | 16 | 246.7 |
 | 2026-11-13 | laborable | 4 | 0.987 | 3 | 29.6 |
+
+## Avisos
+
+- Clima tomado de open-meteo-11.00N74.76W24m (2).csv.

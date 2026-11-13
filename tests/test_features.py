@@ -137,3 +137,32 @@ def test_clima_cargado_se_une_al_dataset(tmp_path):
     assert ds["punto_rocio_c"].tolist()[:2] == [16.0, 18.0]
     assert np.isnan(ds["temp_c"].iloc[2])
     assert any("1 horas sin clima" in a for a in avisos)
+
+
+def _registrar_clima(tmp_path, nombre, csv_texto, fecha):
+    from oe3.extract import sha256
+
+    ruta = tmp_path / "external" / nombre
+    ruta.write_text(csv_texto, encoding="utf-8")
+    with open(tmp_path / "raw" / "MANIFEST.csv", "a", encoding="utf-8") as f:
+        f.write(f"../external/{nombre},{sha256(ruta)},open-meteo-api,{fecha},1,\n")
+
+
+def test_cargar_clima_usa_la_descarga_mas_reciente_que_cubre_el_dataset(tmp_path):
+    c = _cfg_clima(tmp_path)  # registra om (2).csv: 10 nov 00:00 a 02:00, fecha "x"
+    corto = CSV_OPEN_METEO.rsplit("\n", 2)[0] + "\n"  # sin la fila de las 02:00
+    _registrar_clima(tmp_path, "nuevo_corto.csv", corto, "2026-11-14T00:00:00Z")
+    _registrar_clima(tmp_path, "viejo.csv", CSV_OPEN_METEO, "2026-11-13T10:00:00-05:00")
+    horas = pd.date_range("2026-11-10 00:00", periods=2, freq="h", tz="UTC")
+
+    # sin rango: la más reciente
+    assert features.cargar_clima(c).attrs["archivo"] == "nuevo_corto.csv"
+    # el dataset necesita 00:00, 01:00 y 02:00: la más reciente no llega, se usa la siguiente
+    clima = features.cargar_clima(c, horas)
+    assert clima.attrs["archivo"] == "viejo.csv"
+    assert "aviso" not in clima.attrs
+    # si ninguna cubre, usa la más reciente y lo avisa
+    lejos = pd.date_range("2026-11-20 00:00", periods=2, freq="h", tz="UTC")
+    clima = features.cargar_clima(c, lejos)
+    assert clima.attrs["archivo"] == "nuevo_corto.csv"
+    assert "Ninguna descarga" in clima.attrs["aviso"]

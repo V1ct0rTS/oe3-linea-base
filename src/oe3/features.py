@@ -72,11 +72,17 @@ def agregar_calendario(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     return out
 
 
-def cargar_clima(cfg: dict) -> pd.DataFrame | None:
-    """Clima horario vigente (T07), o None si no hay ninguno registrado.
+def cargar_clima(cfg: dict, horas: pd.DatetimeIndex | None = None) -> pd.DataFrame | None:
+    """Clima horario (T07) registrado en data/raw/MANIFEST.csv, o None si no hay ninguno.
 
-    Toma el último registro de data/raw/MANIFEST.csv cuyo origen empieza por "open-meteo" (ruta
-    relativa a data/raw), verifica su sha256 y lo lee con temperatura.leer_clima.
+    Considera los registros cuyo origen empieza por "open-meteo" (ruta relativa a data/raw), del
+    más reciente al más antiguo según fecha_extraccion. Con ``horas`` (índice horario UTC del
+    dataset) elige la descarga más reciente que tenga los valores en h y h+1 de todas ellas; si
+    ninguna los cubre, usa la más reciente y lo avisa. Cada archivo se verifica con su sha256
+    antes de leerlo.
+
+    El archivo usado queda en ``clima.attrs["archivo"]`` y, si no cubre todo, el aviso en
+    ``clima.attrs["aviso"]``.
     """
     from oe3.extract import sha256
     from oe3.temperatura import leer_clima
@@ -89,11 +95,27 @@ def cargar_clima(cfg: dict) -> pd.DataFrame | None:
     registros = registros[registros["origen"].astype(str).str.startswith("open-meteo")]
     if registros.empty:
         return None
-    registro = registros.iloc[-1]
-    ruta = (carpeta / registro["archivo"]).resolve()
-    if sha256(ruta) != registro["sha256"]:
-        raise ValueError(f"El hash de {ruta.name} no coincide con MANIFEST.csv: el archivo cambió.")
-    return leer_clima(ruta)
+    fecha = pd.to_datetime(registros["fecha_extraccion"], utc=True, errors="coerce",
+                           format="ISO8601")
+    orden = registros.assign(_fecha=fecha, _pos=range(len(registros))).sort_values(
+        ["_fecha", "_pos"], ascending=False, na_position="last")
+
+    necesarias = None if horas is None else horas.union(horas + pd.Timedelta(hours=1))
+    primero = None
+    for _, registro in orden.iterrows():
+        ruta = (carpeta / registro["archivo"]).resolve()
+        if sha256(ruta) != registro["sha256"]:
+            raise ValueError(f"El hash de {ruta.name} no coincide con MANIFEST.csv: el archivo "
+                             "cambió.")
+        clima = leer_clima(ruta)
+        clima.attrs["archivo"] = ruta.name
+        if primero is None:
+            primero = clima
+        if necesarias is None or necesarias.isin(clima.index).all():
+            return clima
+    primero.attrs["aviso"] = (f"Ninguna descarga de clima registrada cubre todo el dataset; se "
+                              f"usó la más reciente ({primero.attrs['archivo']}).")
+    return primero
 
 
 def unir_clima(df: pd.DataFrame, clima: pd.DataFrame | None) -> pd.DataFrame:

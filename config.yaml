@@ -52,4 +52,5 @@ seleccion:
 clima:
   fuente: open-meteo
   zona_horaria_descarga: GMT
-  variables: [temperature_2m, dew_point_2m]
+  inicio: 2026-11-06                # primer día de la descarga automática (T07)
+  variables: [temperature_2m, relative_humidity_2m, apparent_temperature, dew_point_2m]

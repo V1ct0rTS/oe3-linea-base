@@ -9,13 +9,21 @@ Formato del CSV que descarga la página de Open-Meteo:
     2026-11-06T00:00,27.1,89,33.0,25.1
 
 Los valores son instantáneos en cada hora en punto; ``time`` está en la zona de la consulta,
-cuyo desfase respecto a UTC viene en ``utc_offset_seconds``.
-"""
+cuyo desfase respecto a UTC viene en ``utc_offset_seconds``.\n"""
 
+import csv
 import io
+import os
+from datetime import date, timedelta
 from pathlib import Path
+from urllib.parse import urlencode
 
 import pandas as pd
+import requests
+
+from oe3.config import cargar_config, ruta_datos
+
+URL_API = "https://api.open-meteo.com/v1/forecast"
 
 # Variable de Open-Meteo → columna del proyecto.
 COLUMNAS_CLIMA = {
@@ -49,6 +57,80 @@ def leer_clima(ruta) -> pd.DataFrame:
     return clima.sort_index()
 
 
-def descargar_clima(cfg):
-    """Descarga la serie horaria y la guarda en data/external con la consulta usada."""
-    raise NotImplementedError("Pendiente: T07 (automatizar la descarga antes del 21 nov)")
+def url_consulta(cfg: dict, inicio: date, fin: date) -> str:
+    """URL de la API de Open-Meteo construida desde config.yaml (sitio y clima)."""
+    parametros = [
+        ("latitude", cfg["sitio"]["latitud"]),
+        ("longitude", cfg["sitio"]["longitud"]),
+        ("hourly", ",".join(cfg["clima"]["variables"])),
+        ("start_date", inicio.isoformat()),
+        ("end_date", fin.isoformat()),
+        ("timezone", cfg["clima"]["zona_horaria_descarga"]),
+        ("format", "csv"),
+    ]
+    return f"{URL_API}?{urlencode(parametros, safe=',')}"
+
+
+def rango_por_defecto(cfg: dict, hoy: date) -> tuple[date, date]:
+    """inicio = clima.inicio; fin = el menor entre datos.fin y ayer (UTC), para que todas las
+    horas descargadas sean pasadas y ninguna sea pronóstico."""
+    inicio = pd.Timestamp(cfg["clima"]["inicio"]).date()
+    fin = min(pd.Timestamp(cfg["datos"]["fin"]).date(), hoy - timedelta(days=1))
+    return inicio, fin
+
+
+def _registrar(manifiesto: Path, fila: list) -> None:
+    """Agrega una fila a MANIFEST.csv (con las comillas que haga falta)."""
+    contenido = manifiesto.read_bytes()
+    with open(manifiesto, "a", encoding="utf-8", newline="") as f:
+        if contenido and not contenido.endswith(b"\n"):
+            f.write("\n")
+        csv.writer(f, lineterminator="\n").writerow(fila)
+
+
+def descargar_clima(cfg, inicio=None, fin=None, ahora=None) -> Path:
+    """Descarga la serie horaria de Open-Meteo, la guarda sin modificar en data/external y la
+    registra en data/raw/MANIFEST.csv (sha256, origen "open-meteo-api", URL en notas).
+
+    ``ahora`` (UTC) solo se pasa en pruebas; define "ayer" y la fecha de descarga del nombre.
+    """
+    from oe3.extract import sha256
+
+    ahora = pd.Timestamp.now(tz="UTC") if ahora is None else pd.Timestamp(ahora)
+    inicio_def, fin_def = rango_por_defecto(cfg, ahora.date())
+    inicio = pd.Timestamp(inicio).date() if inicio is not None else inicio_def
+    fin = pd.Timestamp(fin).date() if fin is not None else fin_def
+    if fin < inicio:
+        raise ValueError(f"Rango vacío: {inicio} a {fin}.")
+
+    url = url_consulta(cfg, inicio, fin)
+    respuesta = requests.get(url, timeout=60)
+    respuesta.raise_for_status()
+
+    externos = ruta_datos(cfg, "externos")
+    externos.mkdir(parents=True, exist_ok=True)
+    ruta = externos / f"open-meteo_{inicio}_{fin}_descarga-{ahora:%Y%m%dT%H%M%SZ}.csv"
+    ruta.write_bytes(respuesta.content)
+    try:
+        filas = len(leer_clima(ruta))  # valida el formato antes de registrar
+    except Exception:
+        ruta.unlink()
+        raise
+
+    crudos = ruta_datos(cfg, "crudos")
+    _registrar(crudos / "MANIFEST.csv", [
+        Path(os.path.relpath(ruta, crudos)).as_posix(), sha256(ruta), "open-meteo-api",
+        ahora.strftime("%Y-%m-%dT%H:%M:%SZ"), filas,
+        f"{inicio} a {fin} (GMT). URL de la consulta: {url}",
+    ])
+    return ruta
+
+
+def main():
+    ruta = descargar_clima(cargar_config())
+    clima = leer_clima(ruta)
+    print(f"Clima: {ruta} ({len(clima)} horas, {clima.index[0]} a {clima.index[-1]})")
+
+
+if __name__ == "__main__":
+    main()

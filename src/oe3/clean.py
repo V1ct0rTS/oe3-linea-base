@@ -226,7 +226,11 @@ def construir_dataset(cfg: dict, crudos: pd.DataFrame | None = None, eventos=Non
     horario = marcar_calidad(horario, leer_eventos() if eventos is None else eventos, cfg)
     horario = features.agregar_calendario(horario, cfg)
     if clima is CARGAR:
-        clima = features.cargar_clima(cfg)
+        clima = features.cargar_clima(cfg, horario.index)
+        if clima is not None:
+            avisos.append(f"Clima tomado de {clima.attrs['archivo']}.")
+            if "aviso" in clima.attrs:
+                avisos.append(clima.attrs["aviso"])
     if clima is None:
         avisos.append("No hay clima registrado en data/raw/MANIFEST.csv (T07): temp_c y "
                       "punto_rocio_c quedan vacías.")
