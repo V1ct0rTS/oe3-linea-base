@@ -1,0 +1,26 @@
+# Entorno
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Datos: no se versionan (pesan y algunos son del sitio). Se registran por su hash.
+data/raw/*
+data/processed/*
+data/external/*
+!data/*/.gitkeep
+!data/raw/MANIFEST.csv
+
+# Salidas generadas: se regeneran con el código
+reports/figuras/*
+!reports/figuras/.gitkeep
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Sistema y editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

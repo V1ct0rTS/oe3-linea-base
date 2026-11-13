@@ -1,0 +1,40 @@
+[project]
+name = "oe3-linea-base"
+version = "0.1.0"
+description = "OE3 Armstrong: líneas base dinámicas e indicadores de desempeño energético (EnPI)"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy",
+    "pandas",
+    "pyarrow",          # lectura y escritura de Parquet
+    "pyyaml",           # config.yaml
+    "tzdata",           # zonas horarias en Windows
+    "holidays",         # festivos de Colombia
+    "statsmodels",      # regresión, ACF, STL, diagnóstico de residuos
+    "scikit-learn",     # validación temporal, gradient boosting
+    "matplotlib",
+    "requests",         # Open-Meteo
+    "sqlalchemy",       # acceso a la base (T05)
+    "psycopg[binary]",  # controlador de PostgreSQL
+]
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "ipykernel",        # notebooks en VS Code o Jupyter
+    "ruff",             # formato y revisión de estilo
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/oe3"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100

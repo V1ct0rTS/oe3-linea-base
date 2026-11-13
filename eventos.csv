@@ -1,0 +1,5 @@
+inicio_utc,fin_utc,tipo,descripcion,accion
+2026-11-09T17:55:00Z,2026-11-09T19:11:00Z,reinicio_config,"Cinco reinicios por cambios de configuración (intervalos 10, 5, 2, 3 y 5 s); hueco de 27 min de 18:31 a 18:59 UTC",marcar
+2026-11-11T20:25:00Z,2026-11-11T21:11:00Z,corte_comunicacion,"Serie de cortes de 1 a 11 min",marcar
+2026-11-12T15:19:00Z,2026-11-12T15:32:00Z,mantenimiento_red,"Traslado del router cerca del ESP32; dos reinicios",marcar
+2026-11-12T15:29:26Z,,cambio_intervalo,"Intervalo de 5 s a 2 s; los máximos de potencia no son comparables antes y después",nota

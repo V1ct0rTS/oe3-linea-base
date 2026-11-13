@@ -1,0 +1,51 @@
+# Parámetros del análisis del OE3.
+# Todo lo que cambia con los datos va aquí, no en el código.
+# Los valores marcados "por confirmar" o "tentativo" se ajustan en la tarea indicada.
+
+proyecto:
+  nombre: oe3-linea-base
+  semilla: 42
+
+sitio:
+  medidor: ARMSTRONG-001
+  zona_horaria: America/Bogota      # los datos se guardan en UTC y se convierten aquí
+  inicio_dia_operativo: "06:00"     # la madrugada pertenece al día en que empezó la noche
+  conductores: [a, c]               # el tablero tiene solo dos conductores
+  latitud: null                     # completar con las coordenadas del sitio (T07)
+  longitud: null
+
+datos:
+  crudos: data/raw                  # nunca se modifican
+  procesados: data/processed
+  externos: data/external           # clima
+  inicio: 2026-11-07
+  fin: 2026-11-21                   # corte del pre-análisis (T42)
+  resolucion: 1h
+
+horario:                            # horario establecido de los aires (T06)
+  laborable:                        # lunes a viernes
+    noche: ["20:00", "03:00"]       # hora de apagado por confirmar
+    mediodia: ["12:00", "14:00"]    # por confirmar
+  finde:                            # sábado, domingo y festivos
+    noche: ["20:00", "05:00"]
+    mediodia: ["12:00", "14:00"]    # franja variable
+
+calidad:
+  cobertura_min_hora: 0.9           # tentativo, justificar en T14
+  corriente_max_sensor_a: 100       # rango del PZEM-004T; por encima se marca "fuera_rango_sensor"
+
+suficiencia:
+  obs_min_por_franja: 4             # para pasar de hora × tipo de día a hora de la semana
+
+validacion:
+  esquema: origen_movil
+  ventana_inicial_dias: 7
+  horizonte_dias: 1
+
+seleccion:
+  tolerancia_cvrmse_pp: 2           # el modelo más simple dentro de X puntos del mejor
+
+clima:
+  fuente: open-meteo
+  zona_horaria_descarga: GMT
+  variables: [temperature_2m, dew_point_2m]
