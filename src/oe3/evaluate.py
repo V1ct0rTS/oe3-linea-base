@@ -1,7 +1,239 @@
-"""Validación por origen móvil (T25).
+"""Validación por origen móvil y matriz comparativa de modelos (T25).
+
+Pliegues por día operativo, dentro del periodo de análisis de config.yaml (datos.inicio a
+datos.fin, ambos inclusive). En cada pliegue se entrena con todos los días anteriores al de prueba
+(ventana creciente, al menos validacion.ventana_inicial_dias días) y se prueba con los
+validacion.horizonte_dias días siguientes; el origen avanza horizonte_dias, de modo que las pruebas
+no se solapan. Solo las filas con usar_entrenamiento = True entran al entrenamiento y a las
+métricas.
+
+Ejecutar ``uv run python -m oe3.evaluate [--ventana-inicial N]``.
 """
 
+import argparse
+import warnings
+from dataclasses import dataclass
 
-def pliegues_origen_movil(df, cfg):
-    """Genera los pares entrenamiento/prueba por días."""
-    raise NotImplementedError("Pendiente: T25")
+import numpy as np
+import pandas as pd
+
+from oe3.config import RAIZ, cargar_config, ruta_datos
+from oe3.metrics import metricas
+from oe3.models import ajustar_m0, ajustar_m1
+
+MODELOS = {"M0": ajustar_m0, "M1": ajustar_m1}
+METRICAS = ["cv_rmse", "nmbe", "r2", "mae"]
+
+
+@dataclass
+class Pliegue:
+    numero: int
+    dias_entrenamiento: list
+    dias_prueba: list
+    entrenamiento: pd.DataFrame  # solo filas con usar_entrenamiento = True
+    prueba: pd.DataFrame  # todas las filas de los días de prueba
+
+
+def periodo_analisis(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
+    """Filas cuyo día operativo está entre datos.inicio y datos.fin (si están definidos)."""
+    datos = cfg.get("datos", {})
+    dia = pd.to_datetime(df["dia_operativo"])
+    mascara = pd.Series(True, index=df.index)
+    if datos.get("inicio") is not None:
+        mascara &= dia >= pd.Timestamp(datos["inicio"])
+    if datos.get("fin") is not None:
+        mascara &= dia <= pd.Timestamp(datos["fin"])
+    return df[mascara.to_numpy()]
+
+
+def pliegues_origen_movil(df: pd.DataFrame, cfg: dict, ventana_inicial_dias=None) -> list:
+    """Genera los pares entrenamiento/prueba por días operativos.
+
+    ``ventana_inicial_dias`` sobrescribe validacion.ventana_inicial_dias solo en esta llamada.
+    Si no hay días suficientes para ningún pliegue, avisa (warning) y devuelve una lista vacía.
+    """
+    val = cfg["validacion"]
+    ventana = val["ventana_inicial_dias"] if ventana_inicial_dias is None else ventana_inicial_dias
+    horizonte = val["horizonte_dias"]
+    df = periodo_analisis(df, cfg)
+    dias = sorted(df["dia_operativo"].unique())
+
+    pliegues = []
+    origen = ventana
+    while origen + horizonte <= len(dias):
+        entrenar, probar = dias[:origen], dias[origen:origen + horizonte]
+        en_entrenamiento = df["dia_operativo"].isin(entrenar) & df["usar_entrenamiento"]
+        pliegues.append(Pliegue(
+            numero=len(pliegues) + 1,
+            dias_entrenamiento=list(entrenar),
+            dias_prueba=list(probar),
+            entrenamiento=df[en_entrenamiento],
+            prueba=df[df["dia_operativo"].isin(probar)],
+        ))
+        origen += horizonte
+
+    if not pliegues:
+        warnings.warn(
+            f"Sin pliegues: hay {len(dias)} días operativos en el periodo de análisis y se "
+            f"necesitan al menos {ventana} de entrenamiento + {horizonte} de prueba.",
+            stacklevel=2,
+        )
+    return pliegues
+
+
+def evaluar(df: pd.DataFrame, cfg: dict, ventana_inicial_dias=None, modelos=None):
+    """Ejecuta los modelos en todos los pliegues.
+
+    Devuelve (matriz, detalle, predicciones, avisos):
+    - matriz: una fila por modelo con métricas de prueba (media y desviación entre pliegues,
+      p = 0) y dentro de la muestra (ajuste con todas las filas usables del periodo, con p);
+    - detalle: métricas de prueba por modelo y pliegue;
+    - predicciones: modelo, pliegue, ts_utc, observado, predicho, usar_entrenamiento.
+    """
+    modelos = modelos or MODELOS
+    avisos = []
+    with warnings.catch_warnings(record=True) as capturados:
+        warnings.simplefilter("always")
+        pliegues = pliegues_origen_movil(df, cfg, ventana_inicial_dias)
+    avisos += [str(w.message) for w in capturados]
+
+    detalle, predicciones = [], []
+    for nombre, ajustar in modelos.items():
+        for pl in pliegues:
+            modelo = ajustar(pl.entrenamiento)
+            pred = modelo.predecir(pl.prueba)
+            usar = pl.prueba["usar_entrenamiento"].to_numpy(bool)
+            obs = pl.prueba["energia_kwh"]
+            m = metricas(obs[usar], pred[usar], p=0)
+            detalle.append({
+                "modelo": nombre, "pliegue": pl.numero,
+                "dia_prueba": ", ".join(str(d) for d in pl.dias_prueba),
+                "dias_entrenamiento": len(pl.dias_entrenamiento),
+                "horas_entrenamiento": len(pl.entrenamiento), "p": modelo.p,
+                "horas_prueba": int(usar.sum()),
+                "horas_sin_prediccion": int((usar & pred.isna().to_numpy()).sum()),
+                **{k: m[k] for k in METRICAS},
+            })
+            predicciones.append(pd.DataFrame({
+                "modelo": nombre, "pliegue": pl.numero, "ts_utc": pl.prueba.index,
+                "observado": obs.to_numpy(), "predicho": pred.to_numpy(),
+                "usar_entrenamiento": usar,
+            }))
+
+    detalle = pd.DataFrame(detalle, columns=[
+        "modelo", "pliegue", "dia_prueba", "dias_entrenamiento", "horas_entrenamiento", "p",
+        "horas_prueba", "horas_sin_prediccion", *METRICAS])
+    predicciones = (pd.concat(predicciones, ignore_index=True) if predicciones else
+                    pd.DataFrame(columns=["modelo", "pliegue", "ts_utc", "observado", "predicho",
+                                          "usar_entrenamiento"]))
+
+    completo = periodo_analisis(df, cfg)
+    completo = completo[completo["usar_entrenamiento"].to_numpy(bool)]
+    filas = []
+    for nombre, ajustar in modelos.items():
+        fila = {"modelo": nombre}
+        d = detalle[detalle["modelo"] == nombre]
+        fila["n_pliegues"] = len(d)
+        fila["horas_prueba"] = int(d["horas_prueba"].sum())
+        fila["horas_sin_prediccion"] = int(d["horas_sin_prediccion"].sum())
+        for k in METRICAS:
+            fila[f"{k}_prueba_media"] = d[k].mean() if len(d) else np.nan
+            fila[f"{k}_prueba_de"] = d[k].std(ddof=1) if len(d) > 1 else np.nan
+        if len(completo):
+            modelo = ajustar(completo)
+            m = metricas(completo["energia_kwh"], modelo.predecir(completo), p=modelo.p)
+            fila["p"] = modelo.p
+            fila["horas_muestra"] = m["n"]
+            fila.update({f"{k}_muestra": m[k] for k in METRICAS})
+        filas.append(fila)
+    return pd.DataFrame(filas), detalle, predicciones, avisos
+
+
+def informe_matriz(matriz, detalle, cfg, ventana_usada, avisos=()) -> str:
+    """Matriz comparativa en Markdown."""
+    ventana_cfg = cfg["validacion"]["ventana_inicial_dias"]
+
+    def f(x, dec=2):
+        return "—" if pd.isna(x) else f"{x:.{dec}f}"
+
+    lineas = ["# Matriz comparativa de modelos", ""]
+    if ventana_usada != ventana_cfg:
+        lineas += [
+            (f"> **Corrida de prueba del flujo, no es un resultado.** Ventana inicial sobrescrita: "
+            f"{ventana_usada} días (config.yaml: {ventana_cfg})."),
+            "",
+        ]
+    lineas += [
+        ("Generado por `uv run python -m oe3.evaluate`. Validación por origen móvil: ventana "
+        f"inicial {ventana_usada} días, horizonte {cfg['validacion']['horizonte_dias']} día(s), "
+        f"periodo {cfg['datos']['inicio']} a {cfg['datos']['fin']}. Solo filas con "
+        "usar_entrenamiento = True. CV(RMSE) y NMBE en %, MAE en kWh; NMBE positivo = el modelo "
+        "subestima."),
+        "",
+        "## Prueba (fuera de la muestra, p = 0): media ± desviación entre pliegues",
+        "",
+        "| modelo | pliegues | horas | sin predicción | CV(RMSE) | NMBE | R² | MAE |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for _, r in matriz.iterrows():
+        celdas = [f"{f(r[f'{k}_prueba_media'])} ± {f(r[f'{k}_prueba_de'])}" for k in METRICAS]
+        lineas.append(f"| {r['modelo']} | {r['n_pliegues']} | {r['horas_prueba']} | "
+                      f"{r['horas_sin_prediccion']} | " + " | ".join(celdas) + " |")
+    lineas += [
+        "",
+        "## Dentro de la muestra (ajuste con todas las horas usables del periodo, con p)",
+        "",
+        "| modelo | p | horas | CV(RMSE) | NMBE | R² | MAE |",
+        "|---|---:|---:|---:|---:|---:|---:|",
+    ]
+    for _, r in matriz.iterrows():
+        if "p" in r and pd.notna(r.get("p")):
+            lineas.append(f"| {r['modelo']} | {int(r['p'])} | {int(r['horas_muestra'])} | "
+                          + " | ".join(f(r[f"{k}_muestra"]) for k in METRICAS) + " |")
+    if len(detalle):
+        lineas += [
+            "",
+            "## Detalle por pliegue",
+            "",
+            ("| modelo | pliegue | día de prueba | días entr. | horas entr. | p | horas prueba | "
+            "sin pred. | CV(RMSE) | NMBE | R² | MAE |"),
+            "|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+            *[
+                f"| {r.modelo} | {r.pliegue} | {r.dia_prueba} | {r.dias_entrenamiento} | "
+                f"{r.horas_entrenamiento} | {r.p} | {r.horas_prueba} | {r.horas_sin_prediccion}"
+                f" | {f(r.cv_rmse)} | {f(r.nmbe)} | {f(r.r2)} | {f(r.mae)} |"
+                for r in detalle.itertuples()
+            ],
+        ]
+    if avisos:
+        lineas += ["", "## Avisos", "", *[f"- {a}" for a in avisos]]
+    return "\n".join(lineas) + "\n"
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Validación por origen móvil de M0 y M1.")
+    parser.add_argument("--ventana-inicial", type=int, default=None,
+                        help="sobrescribe validacion.ventana_inicial_dias solo en esta corrida")
+    args = parser.parse_args(argv)
+
+    cfg = cargar_config()
+    ventana = args.ventana_inicial or cfg["validacion"]["ventana_inicial_dias"]
+    df = pd.read_parquet(ruta_datos(cfg, "procesados") / "dataset_horario.parquet")
+    matriz, detalle, predicciones, avisos = evaluar(df, cfg, ventana)
+
+    reportes = RAIZ / "reports"
+    reportes.mkdir(exist_ok=True)
+    matriz.to_csv(reportes / "matriz_modelos.csv", index=False)
+    (reportes / "matriz_modelos.md").write_text(
+        informe_matriz(matriz, detalle, cfg, ventana, avisos), encoding="utf-8")
+    predicciones.to_parquet(ruta_datos(cfg, "procesados") / "predicciones.parquet", index=False)
+
+    print(f"Pliegues: {int(matriz['n_pliegues'].max()) if len(matriz) else 0} "
+          f"(ventana inicial {ventana} días)")
+    for a in avisos:
+        print(f"AVISO: {a}")
+    print(f"Matriz: {reportes / 'matriz_modelos.md'}")
+
+
+if __name__ == "__main__":
+    main()

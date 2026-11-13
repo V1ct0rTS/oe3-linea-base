@@ -1,0 +1,3 @@
+modelo,n_pliegues,horas_prueba,horas_sin_prediccion,cv_rmse_prueba_media,cv_rmse_prueba_de,nmbe_prueba_media,nmbe_prueba_de,r2_prueba_media,r2_prueba_de,mae_prueba_media,mae_prueba_de,p,horas_muestra,cv_rmse_muestra,nmbe_muestra,r2_muestra,mae_muestra
+M0,0,0,0,,,,,,,,,46,128,19.334038357826557,2.406764134879951e-16,0.8590520133322781,0.8899655024300104
+M1,0,0,0,,,,,,,,,48,128,19.273771549243538,4.249045809565158e-12,0.8633457089025961,0.8624790233683266
