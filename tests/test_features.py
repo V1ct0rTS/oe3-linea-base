@@ -76,3 +76,64 @@ def test_unir_clima_sin_descarga_deja_columnas_vacias():
     idx = pd.date_range("2026-11-10 00:00", periods=2, freq="h", tz="UTC")
     out = features.unir_clima(pd.DataFrame(index=idx), None)
     assert out[["temp_c", "punto_rocio_c"]].isna().all().all()
+
+
+# ---------------------------------------------------------------- cargar_clima desde MANIFEST.csv
+
+CSV_OPEN_METEO = (
+    "latitude,longitude,elevation,utc_offset_seconds,timezone,timezone_abbreviation\n"
+    "11.001758,-74.76065,24.0,0,GMT,GMT\n"
+    "\n"
+    "time,temperature_2m (°C),relative_humidity_2m (%),apparent_temperature (°C),"
+    "dew_point_2m (°C)\n"
+    "2026-11-10T00:00,20.0,89,33.0,15.0\n"
+    "2026-11-10T01:00,22.0,90,32.5,17.0\n"
+    "2026-11-10T02:00,24.0,92,32.1,19.0\n"
+)
+
+
+def _cfg_clima(tmp_path, registrar=True, hash_=None):
+    from oe3.extract import sha256
+
+    crudos, externos = tmp_path / "raw", tmp_path / "external"
+    crudos.mkdir()
+    externos.mkdir()
+    (externos / "om (2).csv").write_text(CSV_OPEN_METEO, encoding="utf-8")
+    filas = "archivo,sha256,origen,fecha_extraccion,filas,notas\nexp.csv,abc,grafana-export,x,1,\n"
+    if registrar:
+        h = hash_ or sha256(externos / "om (2).csv")
+        filas += f"../external/om (2).csv,{h},open-meteo-manual,x,3,\n"
+    (crudos / "MANIFEST.csv").write_text(filas, encoding="utf-8")
+    return {"datos": {"crudos": str(crudos), "externos": str(externos)}}
+
+
+def test_cargar_clima_lee_el_registro_de_open_meteo(tmp_path):
+    clima = features.cargar_clima(_cfg_clima(tmp_path))
+    assert clima["temp_c"].tolist() == [20.0, 22.0, 24.0]
+    assert clima.index[0] == pd.Timestamp("2026-11-10 00:00", tz="UTC")
+
+
+def test_cargar_clima_sin_registro_devuelve_none(tmp_path):
+    assert features.cargar_clima(_cfg_clima(tmp_path, registrar=False)) is None
+
+
+def test_cargar_clima_verifica_el_hash(tmp_path):
+    with pytest.raises(ValueError, match="hash"):
+        features.cargar_clima(_cfg_clima(tmp_path, hash_="0" * 64))
+
+
+def test_clima_cargado_se_une_al_dataset(tmp_path):
+    from sinteticos import lecturas, sin_eventos
+
+    from oe3 import clean
+    from oe3.temperatura import leer_clima
+
+    ruta = tmp_path / "om.csv"
+    ruta.write_text(CSV_OPEN_METEO, encoding="utf-8")
+    ds, avisos = clean.construir_dataset(cfg(), crudos=lecturas(horas=3), eventos=sin_eventos(),
+                                         clima=leer_clima(ruta))
+    # [00,01) y [01,02) tienen h y h+1; [02,03) no tiene el valor de las 03:00
+    assert ds["temp_c"].tolist()[:2] == [21.0, 23.0]
+    assert ds["punto_rocio_c"].tolist()[:2] == [16.0, 18.0]
+    assert np.isnan(ds["temp_c"].iloc[2])
+    assert any("1 horas sin clima" in a for a in avisos)

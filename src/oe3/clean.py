@@ -228,9 +228,15 @@ def construir_dataset(cfg: dict, crudos: pd.DataFrame | None = None, eventos=Non
     if clima is CARGAR:
         clima = features.cargar_clima(cfg)
     if clima is None:
-        avisos.append("No hay descarga de clima en data/external (T07): temp_c y punto_rocio_c "
-                      "quedan vacías.")
-    return features.unir_clima(horario, clima), avisos
+        avisos.append("No hay clima registrado en data/raw/MANIFEST.csv (T07): temp_c y "
+                      "punto_rocio_c quedan vacías.")
+    ds = features.unir_clima(horario, clima)
+    sin_clima = int(ds["temp_c"].isna().sum())
+    if clima is not None and sin_clima:
+        primera = ds.index[ds["temp_c"].isna()][0]
+        avisos.append(f"{sin_clima} horas sin clima porque la descarga no cubre h y h+1 "
+                      f"(la primera: {primera:%Y-%m-%d %H:%M} UTC).")
+    return ds, avisos
 
 
 def informe_calidad(ds: pd.DataFrame, cfg: dict, avisos=()) -> str:

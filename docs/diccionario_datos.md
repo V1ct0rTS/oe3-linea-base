@@ -31,5 +31,5 @@ incrementos válidos se forma un contador corregido continuo, que es el que se i
 | `tipo_dia` | categoría | `dia_operativo` | `finde` si `dia_operativo` es sábado, domingo o festivo; si no, `laborable`. |
 | `hora` | 0–23 | `ts_local` | Hora local de inicio de la fila. |
 | `ventana_aires` | booleano | `horario.*` | True si `ts_local` (inicio de la hora) cae en alguna franja del horario de su `tipo_dia`; franjas [inicio, fin), y si fin ≤ inicio la franja cruza la medianoche (p. ej. 20:00–03:00). |
-| `temp_c` | °C | Open-Meteo `temperature_2m` (T07) | Promedio de los valores instantáneos en h y h+1. Vacía mientras no exista la descarga de clima en `data/external`. |
+| `temp_c` | °C | Open-Meteo `temperature_2m` (T07): último registro `open-meteo*` de `MANIFEST.csv`, leído con `temperatura.leer_clima` tras verificar su sha256 | Promedio de los valores instantáneos en h y h+1 (UTC). Vacía si falta alguno de los dos; el reporte de calidad avisa cuántas horas quedan sin clima. |
 | `punto_rocio_c` | °C | Open-Meteo `dew_point_2m` (T07) | Ídem. |

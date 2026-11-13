@@ -12,6 +12,7 @@ import pandas as pd
 from oe3.config import ruta_datos
 
 # Nombres de las variables de Open-Meteo (config clima.variables) → columnas del dataset.
+# Si el clima ya viene con los nombres del proyecto (temperatura.leer_clima), el cambio no hace nada.
 VARIABLES_CLIMA = {"temperature_2m": "temp_c", "dew_point_2m": "punto_rocio_c"}
 
 
@@ -72,19 +73,27 @@ def agregar_calendario(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
 
 
 def cargar_clima(cfg: dict) -> pd.DataFrame | None:
-    """Clima horario de data/external (producido por T07), o None si aún no existe.
+    """Clima horario vigente (T07), o None si no hay ninguno registrado.
 
-    Se espera un archivo ``clima*.parquet`` o ``clima*.csv`` con una columna ``time`` en UTC y las
-    variables de config clima.variables.
+    Toma el último registro de data/raw/MANIFEST.csv cuyo origen empieza por "open-meteo" (ruta
+    relativa a data/raw), verifica su sha256 y lo lee con temperatura.leer_clima.
     """
-    carpeta = ruta_datos(cfg, "externos")
-    archivos = sorted(carpeta.glob("clima*.parquet")) + sorted(carpeta.glob("clima*.csv"))
-    if not archivos:
+    from oe3.extract import sha256
+    from oe3.temperatura import leer_clima
+
+    carpeta = ruta_datos(cfg, "crudos")
+    manifiesto = carpeta / "MANIFEST.csv"
+    if not manifiesto.exists():
         return None
-    ruta = archivos[-1]
-    clima = pd.read_parquet(ruta) if ruta.suffix == ".parquet" else pd.read_csv(ruta)
-    clima.index = pd.DatetimeIndex(pd.to_datetime(clima.pop("time"), utc=True), name="time")
-    return clima
+    registros = pd.read_csv(manifiesto)
+    registros = registros[registros["origen"].astype(str).str.startswith("open-meteo")]
+    if registros.empty:
+        return None
+    registro = registros.iloc[-1]
+    ruta = (carpeta / registro["archivo"]).resolve()
+    if sha256(ruta) != registro["sha256"]:
+        raise ValueError(f"El hash de {ruta.name} no coincide con MANIFEST.csv: el archivo cambió.")
+    return leer_clima(ruta)
 
 
 def unir_clima(df: pd.DataFrame, clima: pd.DataFrame | None) -> pd.DataFrame:

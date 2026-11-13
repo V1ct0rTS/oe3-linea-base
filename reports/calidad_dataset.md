@@ -35,7 +35,3 @@ Los días de los extremos están incompletos (menos de 24 horas).
 | 2026-11-11 | laborable | 24 | 0.973 | 19 | 257.6 |
 | 2026-11-12 | laborable | 24 | 0.944 | 16 | 246.7 |
 | 2026-11-13 | laborable | 4 | 0.987 | 4 | 29.6 |
-
-## Avisos
-
-- No hay descarga de clima en data/external (T07): temp_c y punto_rocio_c quedan vacías.
