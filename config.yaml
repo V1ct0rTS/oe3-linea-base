@@ -11,8 +11,8 @@ sitio:
   zona_horaria: America/Bogota      # los datos se guardan en UTC y se convierten aquí
   inicio_dia_operativo: "06:00"     # la madrugada pertenece al día en que empezó la noche
   conductores: [a, c]               # el tablero tiene solo dos conductores
-  latitud: null                     # completar con las coordenadas del sitio (T07)
-  longitud: null
+  latitud: 10.9818                  # coordenadas del sitio (T07)
+  longitud: -74.7853
 
 datos:
   crudos: data/raw                  # nunca se modifican
