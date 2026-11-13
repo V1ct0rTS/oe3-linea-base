@@ -1,0 +1,4 @@
+magnitud_pct,escalon_kwh_dia,probabilidad_deteccion,retardo_mediano_dias,tasa_falsas_alarmas,repeticiones
+5,11.2476,0.8820,6.0000,0.0020,500
+10,22.4952,1.0000,2.0000,0.0020,500
+20,44.9904,1.0000,1.0000,0.0020,500

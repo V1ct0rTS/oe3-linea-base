@@ -4,10 +4,12 @@
 2. Evaluación: validación por origen móvil, matriz comparativa y selección del modelo.
 3. Línea base: data/processed/linea_base.parquet.
 4. EnPI diario: reports/enpi_diario.csv.
-5. Gráficas e informe: reports/figuras/*.png y reports/informe_preanalisis.html.
+5. Disparadores de revisión: reports/disparadores.csv.
+6. Prueba de detección: reports/deteccion.csv y reports/figuras/f_deteccion.png.
+7. Gráficas e informe: reports/figuras/*.png y reports/informe_preanalisis.html.
 """
 
-from oe3 import baseline, clean, enpi, evaluate, informe
+from oe3 import baseline, clean, deteccion, enpi, evaluate, informe, triggers
 
 
 def main():
@@ -19,7 +21,11 @@ def main():
     lb, info = baseline.main()
     print("== 4. EnPI diario")
     enpi.main()
-    print("== 5. Gráficas e informe")
+    print("== 5. Disparadores de revisión")
+    triggers.main()
+    print("== 6. Prueba de detección")
+    deteccion.main()
+    print("== 7. Gráficas e informe")
     salida = informe.main(lb, info)
     print(f"\nInforme del pre-análisis: {salida}")
 

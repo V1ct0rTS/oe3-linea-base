@@ -55,6 +55,21 @@ linea_base:                         # T34, T35
   entrenamiento_fin: 2026-11-11     # tentativo; el periodo de reporte empieza después
   umbral_sigma: 3
 
+disparadores:                       # T37; valores tentativos, se justifican en el protocolo
+  cusum_k_sigma: 0.5                # holgura del CUSUM tabular, en sigmas de la desviación diaria
+  cusum_h_sigma: 5                  # umbral de decisión del CUSUM, en sigmas
+  ventana_dias: 7                   # ventana móvil para CV(RMSE) y NMBE
+  cv_rmse_max_pct: 30
+  nmbe_max_pct: 10
+  frac_fuera_rango_max: 0.2         # fracción de horas del reporte fuera del rango de aplicabilidad
+  revision_programada_dias: 14      # días de datos utilizables nuevos entre revisiones
+
+deteccion:                          # T39; prueba de detección por remuestreo
+  magnitudes_pct: [5, 10, 20]       # escalón, en % de la energía diaria media del entrenamiento
+  dia_escalon: 3                    # día (desde 1) en que empieza el escalón
+  dias_simulados: 14
+  repeticiones: 500
+
 clima:
   fuente: open-meteo
   zona_horaria_descarga: GMT

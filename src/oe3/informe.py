@@ -129,9 +129,73 @@ def _tabla_enpi(enpi: pd.DataFrame) -> str:
     return t.to_html(index=False, border=0, escape=True)
 
 
+def _seccion_disparadores(alertas: pd.DataFrame, estado: pd.DataFrame) -> str:
+    def num(v):
+        return "—" if pd.isna(v) else f"{v:.3g}" if isinstance(v, float) else str(v)
+
+    t_estado = pd.DataFrame({
+        "disparador": estado["disparador"], "valor": estado["valor"].map(num),
+        "umbral": estado["umbral"].map(num),
+        "en alerta": estado["en_alerta"].map({True: "sí", False: "no"}),
+        "acción sugerida": estado["accion"], "detalle": estado["detalle"],
+    }).to_html(index=False, border=0)
+    if alertas.empty:
+        t_alertas = "<p><strong>Sin alertas en el periodo de reporte.</strong></p>"
+    else:
+        t_alertas = pd.DataFrame({
+            "fecha": alertas["fecha"].astype(str), "disparador": alertas["disparador"],
+            "valor": alertas["valor"].map(num), "umbral": alertas["umbral"].map(num),
+            "acción sugerida": alertas["accion"], "detalle": alertas["detalle"],
+        }).to_html(index=False, border=0)
+    return (
+        "<h2 id='disparadores'>6. Disparadores de revisión</h2>"
+        "<p>Se evalúan sobre el periodo de reporte. Acciones sugeridas según el Anexo de la "
+        "Circular 088 de 2023: <em>revisar datos</em>, <em>investigar causa</em>, <em>ajuste</em> "
+        "(cambio temporal u operativo dentro de la frontera) o <em>actualización</em> (nueva "
+        "línea base por un cambio permanente). <strong>Ninguna alerta reentrena el modelo por sí "
+        "sola</strong>: queda registrada para que una persona decida. Umbrales tentativos "
+        "(<code>disparadores</code> en config.yaml).</p>"
+        "<p>El sesgo sostenido usa un CUSUM tabular sobre la desviación diaria de las horas "
+        "utilizables (escala diaria para reducir la autocorrelación de los residuos horarios); "
+        "sigma es la desviación estándar de las desviaciones diarias del entrenamiento.</p>"
+        "<h3>Estado de cada disparador</h3>" + t_estado
+        + "<h3>Alertas</h3>" + t_alertas)
+
+
+def _seccion_deteccion(tabla: pd.DataFrame, info: dict, figura, cfg: dict) -> str:
+    det = cfg["deteccion"]
+    t = pd.DataFrame({
+        "escalón (% energía diaria)": tabla["magnitud_pct"].map("{:g} %".format),
+        "escalón (kWh/día)": tabla["escalon_kwh_dia"].map("{:.1f}".format),
+        "probabilidad de detección": tabla["probabilidad_deteccion"].map("{:.0%}".format),
+        "retardo mediano (días)": tabla["retardo_mediano_dias"].map(
+            lambda v: "—" if pd.isna(v) else f"{v:.1f}"),
+        "falsas alarmas (sin escalón)": tabla["tasa_falsas_alarmas"].map("{:.0%}".format),
+    }).to_html(index=False, border=0)
+    return (
+        "<h2 id='deteccion'>7. Prueba de detección</h2>"
+        "<p>Remuestreo con reemplazo (bootstrap) de las desviaciones diarias del entrenamiento: "
+        f"{int(tabla['repeticiones'].iloc[0])} series de "
+        f"{det['dias_simulados']} días con un escalón desde el día {det['dia_escalon']} y otras "
+        "tantas sin escalón; CUSUM "
+        f"tabular con k = {info['k']:.2f} y h = {info['h']:.2f} kWh/día (sigma diaria = "
+        f"{info['sigma']:.2f} kWh). Energía diaria media del entrenamiento: "
+        f"{info['energia_media_kwh']:.1f} kWh.</p>"
+        "<div class='aviso'><strong>Resultado provisional.</strong> El remuestreo sale de solo "
+        f"{info['dias_entrenamiento']} días de entrenamiento ({info['valores_distintos']} valores "
+        "distintos): las series simuladas tienen poca variedad y sigma está mal estimada. Con más "
+        "días la probabilidad, el retardo y las falsas alarmas pueden cambiar bastante.</div>"
+        + t + (_figura(figura, "Probabilidad de detección y retardo mediano según la magnitud "
+                       "del escalón.") if figura else ""))
+
+
 def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md, lb, info,
-                    enpi, figuras) -> Path:
-    """Escribe el informe HTML en ``salida`` y devuelve su ruta."""
+                    enpi, figuras, disparadores=None, deteccion=None) -> Path:
+    """Escribe el informe HTML en ``salida`` y devuelve su ruta.
+
+    ``disparadores`` = (alertas, estado) de triggers.evaluar_disparadores y ``deteccion`` =
+    (tabla, info) de deteccion.prueba_deteccion; si faltan, sus secciones se omiten.
+    """
     salida = Path(salida)
     rep = lb[lb["periodo"] == "reporte"]
     ent = lb[lb["periodo"] == "entrenamiento"]
@@ -190,8 +254,13 @@ def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md,
         "termina en el mismo valor.</p>"
         + _tabla_enpi(enpi)
         + _figura(figuras["d_enpi_diario"], "EnPI diario por día operativo."))
+    if disparadores is not None:
+        secciones.append(_seccion_disparadores(*disparadores))
+    if deteccion is not None:
+        secciones.append(_seccion_deteccion(deteccion[0], deteccion[1],
+                                            figuras.get("f_deteccion"), cfg))
     secciones.append(
-        "<h2 id='limitaciones'>6. Limitaciones</h2>"
+        "<h2 id='limitaciones'>8. Limitaciones</h2>"
         "<div class='aviso'><strong>Resultados provisionales.</strong> Todavía no hay datos "
         "suficientes para validar ni seleccionar la línea base; las cifras sirven para revisar "
         "el procedimiento, no para sacar conclusiones.</div>"
@@ -218,7 +287,8 @@ def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md,
     indice = "".join(f"<li><a href='#{a}'>{t}</a></li>" for a, t in [
         ("datos", "Datos y calidad"), ("modelos", "Modelos y matriz comparativa"),
         ("seleccion", "Modelo seleccionado"), ("linea-base", "Línea base y CUSUM"),
-        ("enpi", "EnPI diario"), ("limitaciones", "Limitaciones")])
+        ("enpi", "EnPI diario"), ("disparadores", "Disparadores de revisión"),
+        ("deteccion", "Prueba de detección"), ("limitaciones", "Limitaciones")])
     documento = (
         "<!doctype html><html lang='es'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width, initial-scale=1'>"
@@ -236,7 +306,10 @@ def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md,
 
 def main(lb=None, info=None, modelo=None):
     """Lee los productos del flujo y escribe reports/informe_preanalisis.html."""
-    from oe3 import baseline, enpi, figuras
+    import matplotlib.pyplot as plt
+
+    from oe3 import baseline, deteccion, enpi, figuras, triggers
+    from oe3.clean import leer_eventos
 
     cfg = cargar_config()
     reportes = RAIZ / "reports"
@@ -247,13 +320,19 @@ def main(lb=None, info=None, modelo=None):
                 pd.read_csv(reportes / "matriz_modelos.csv"), cfg)[0])
     tabla_enpi = enpi.calcular_enpi(lb)
     rutas = figuras.guardar_figuras(lb, tabla_enpi, cfg, info["modelo"], reportes / "figuras")
+    disp = triggers.evaluar_disparadores(lb, leer_eventos(), cfg)
+    det = deteccion.prueba_deteccion(lb, cfg)  # misma semilla: igual que reports/deteccion.csv
+    fig = deteccion.figura_deteccion(*det)
+    rutas["f_deteccion"] = reportes / "figuras" / "f_deteccion.png"
+    fig.savefig(rutas["f_deteccion"], dpi=130)
+    plt.close(fig)
     salida = generar_informe(
         reportes / "informe_preanalisis.html", cfg=cfg,
         calidad_md=(reportes / "calidad_dataset.md").read_text(encoding="utf-8"),
         matriz=pd.read_csv(reportes / "matriz_modelos.csv"),
         matriz_md=(reportes / "matriz_modelos.md").read_text(encoding="utf-8"),
         seleccion_md=(reportes / "seleccion_modelo.md").read_text(encoding="utf-8"),
-        lb=lb, info=info, enpi=tabla_enpi, figuras=rutas)
+        lb=lb, info=info, enpi=tabla_enpi, figuras=rutas, disparadores=disp, deteccion=det)
     print(f"Informe: {salida}")
     return salida
 
