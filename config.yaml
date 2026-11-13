@@ -73,6 +73,9 @@ deteccion:                          # T39; prueba de detección por remuestreo
   dias_simulados: 14
   repeticiones: 500
 
+exploratorio:                       # T18-T22
+  percentil_carga_base: 5           # carga base = este percentil de p_media_kw del día
+
 clima:
   fuente: open-meteo
   zona_horaria_descarga: GMT

@@ -297,6 +297,69 @@ def _seccion_curva(curva, figura) -> str:
             + (_figura(figura, "Curva de aprendizaje por modelo.") if figura else ""))
 
 
+def _seccion_exploratorio(r) -> str:
+    """Análisis exploratorio (T18–T22): figuras, descriptores, estructura temporal, clima y tabla
+    de variables."""
+    if r is None:
+        return ""
+    fig = r["figuras"]
+
+    def tabla(df, formatos):
+        t = df.copy()
+        for col, f in formatos.items():
+            if col in t:
+                t[col] = t[col].map(lambda v, f=f: "—" if pd.isna(v) else f.format(v))
+        return t.to_html(index=False, border=0)
+
+    fmt = {"energia_kwh": "{:.1f}", "carga_base_kw": "{:.2f}", "pico_kw": "{:.2f}",
+           "factor_carga": "{:.3f}", "pico_base": "{:.2f}"}
+    por_dia = r["por_dia"].assign(
+        dia_operativo=r["por_dia"]["dia_operativo"].astype(str),
+        pico_subestimado=r["por_dia"]["pico_subestimado"].map({True: "sí", False: "no"}))
+    est = r["estructura"]
+    ef = r["efecto_clima"]
+    t_ef = tabla(ef[["variable", "coef_kwh_por_c", "ic95_inf", "ic95_sup", "p_ols", "p_hac",
+                     "p_decision", "n"]],
+                 {"coef_kwh_por_c": "{:+.3f}", "ic95_inf": "{:+.3f}", "ic95_sup": "{:+.3f}",
+                  "p_ols": "{:.3f}", "p_hac": "{:.3f}", "p_decision": "{:.3f}"})
+    return (
+        "<h2 id='exploratorio'>Análisis exploratorio</h2>"
+        f"<div class='aviso'><strong>Decisiones provisionales.</strong> Hay {r['dias']} días "
+        f"operativos de datos ({len(r['por_dia'])} completos): los descriptores, la estructura "
+        "temporal y la selección de variables se revisarán con más días.</div>"
+        "<h3>Perfil de carga</h3>"
+        + _figura(fig["x1_curvas_diarias"], "Curvas diarias superpuestas por tipo de día.")
+        + _figura(fig["x2_mapa_calor"], "Energía horaria por día operativo y hora local.")
+        + _figura(fig["x3_cajas_hora"], "Distribución de la energía horaria por hora y tipo de "
+                  "día.")
+        + "<h3>Descriptores</h3><p>Días operativos completos; energía de todas las horas del día. "
+        "Carga base = percentil <code>exploratorio.percentil_carga_base</code> de la potencia "
+        "media horaria; pico = máximo de la potencia máxima, <strong>subestimado</strong> en los "
+        "días con el sensor saturado; factor de carga = energía / (24 × pico).</p>"
+        "<p>Promedio por tipo de día:</p>" + tabla(r["por_tipo"], fmt)
+        + "<p>Por día operativo:</p>" + tabla(por_dia, fmt)
+        + "<h3>Estructura temporal</h3>"
+        f"<p>ACF a 24 h = {est['acf'][24]:.2f}; la componente diaria de la STL explica el "
+        f"{est['fuerza_diaria']:.0%} de la variación sin tendencia. Hay {est['semanas']:.1f} "
+        "semanas de datos: <strong>el ciclo semanal solo tiene 1 o 2 repeticiones</strong> y "
+        "no se puede estimar; por eso el tipo de día se modela como laborable o finde y no por "
+        "día de la semana.</p>"
+        + _figura(fig["x4_acf_pacf"], "ACF y PACF de la energía horaria.")
+        + _figura(fig["x5_stl"], "Descomposición STL con periodo de 24 h.")
+        + "<h3>Relación con el clima</h3>"
+        f"<p>Identificabilidad: la hora del día explica el <strong>{r['r2_hora_temp']:.0%}</strong>"
+        " de la temperatura (R² de temp_c sobre indicadoras de hora); cuanto más alto, menos se "
+        "puede separar el efecto de la temperatura del perfil horario. VIF entre temp_c y "
+        f"punto_rocio_c en las horas de ventana: {r['vif']:.2f}.</p>"
+        "<p>Efecto del clima descontando el calendario: regresión de los residuos de M0 (horas "
+        "utilizables de la ventana) sobre temp_c y punto_rocio_c. IC al 95 % de OLS; p de OLS y "
+        "robusto a la autocorrelación (HAC); decide el mayor (α = 0,05, ISO 50006 y Anexo de la "
+        "Circular 088 de 2023).</p>" + t_ef
+        + _figura(fig["x6_clima"], "Energía horaria frente a la temperatura y el punto de "
+                  "rocío, dentro y fuera de la ventana de los aires.")
+        + "<h3>Selección de variables</h3>" + md_a_html(r["variables_md"], nivel_base=3))
+
+
 def _numerar(secciones: list[str]) -> tuple[str, str]:
     """Numera los títulos h2 en orden y arma el índice. Devuelve (cuerpo, indice)."""
     cuerpo = "".join(s for s in secciones if s)
@@ -313,7 +376,7 @@ def _numerar(secciones: list[str]) -> tuple[str, str]:
 
 def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md, lb, info,
                     enpi, figuras, disparadores=None, deteccion=None, versiones=None,
-                    residuos_md=None, curva=None) -> Path:
+                    residuos_md=None, curva=None, exploratorio=None) -> Path:
     """Escribe el informe HTML en ``salida`` y devuelve su ruta.
 
     ``disparadores`` = el dict de triggers.evaluar_todo (o la tupla (alertas, estado)),
@@ -341,6 +404,7 @@ def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md,
                   "Perfil horario medio de potencia por tipo de día; en gris, la ventana de los "
                   "aires según config.yaml. Las horas de mediodía laborable incluyen lecturas "
                   "saturadas del sensor (por encima de 100 A), ligeramente subestimadas."))
+    secciones.append(_seccion_exploratorio(exploratorio))
     secciones.append("<h2 id='modelos'>Modelos y matriz comparativa</h2>"
                      + md_a_html(matriz_md, nivel_base=2))
     secciones.append("<h2 id='seleccion'>Modelo seleccionado</h2>"
@@ -439,7 +503,17 @@ def main(lb=None, info=None):
     """Lee los productos del flujo y escribe reports/informe_preanalisis.html."""
     import matplotlib.pyplot as plt
 
-    from oe3 import baseline, deteccion, diagnostics, enpi, evaluate, figuras, registry, triggers
+    from oe3 import (
+        baseline,
+        deteccion,
+        diagnostics,
+        enpi,
+        evaluate,
+        exploratorio,
+        figuras,
+        registry,
+        triggers,
+    )
     from oe3.clean import leer_eventos
 
     cfg = cargar_config()
@@ -464,6 +538,7 @@ def main(lb=None, info=None):
     fig.savefig(rutas["h_curva_aprendizaje"], dpi=130)
     plt.close(fig)
     _, rutas_res, residuos_md = diagnostics.main(lb, info.get("version"))
+    explora = exploratorio.main()
     rutas.update(rutas_res)
     salida = generar_informe(
         reportes / "informe_preanalisis.html", cfg=cfg,
@@ -473,7 +548,7 @@ def main(lb=None, info=None):
         seleccion_md=(reportes / "seleccion_modelo.md").read_text(encoding="utf-8"),
         lb=lb, info=info, enpi=tabla_enpi, figuras=rutas, disparadores=disp, deteccion=det,
         versiones=registry.leer_registro(registry.rutas(cfg)[0]), residuos_md=residuos_md,
-        curva=curva)
+        curva=curva, exploratorio=explora)
     print(f"Informe: {salida}")
     return salida
 
