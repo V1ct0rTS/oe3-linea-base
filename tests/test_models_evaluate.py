@@ -13,6 +13,7 @@ from oe3 import evaluate, features, models
 def cfg(ventana=3, horizonte=1):
     c = cfg_base()
     c["validacion"] = {"ventana_inicial_dias": ventana, "horizonte_dias": horizonte}
+    c["proyecto"] = {"semilla": 42}
     c["datos"] = {"inicio": None, "fin": None}
     return c
 
@@ -72,9 +73,10 @@ def test_sin_dias_suficientes_avisa_y_no_falla():
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         matriz, _detalle, _pred, avisos = evaluate.evaluar(dataset(dias=5), cfg(ventana=7))
-    assert matriz["n_pliegues"].tolist() == [0, 0]
+    assert matriz["n_pliegues"].tolist() == [0, 0, 0]  # M0, M1 y M2 (sesión 6)
     assert avisos and "Sin pliegues" in avisos[0]
-    assert matriz["p"].notna().all()  # el ajuste dentro de la muestra sí se calcula
+    assert matriz["horas_muestra"].notna().all()  # el ajuste dentro de la muestra sí se calcula
+    assert matriz["p"].notna().tolist() == [True, True, False]  # M2 no tiene p comparable
 
 
 def test_periodo_de_analisis_de_config_filtra_dias():
@@ -154,10 +156,10 @@ def test_combinaciones_no_vistas_dan_nan_y_se_cuentan(ajustar):
 def test_evaluar_produce_matriz_y_predicciones():
     df = dataset(dias=10, ruido=0.3, beta_t=0.5)
     matriz, detalle, pred, avisos = evaluate.evaluar(df, cfg(ventana=7))
-    assert matriz["modelo"].tolist() == ["M0", "M1"]
-    assert matriz["n_pliegues"].tolist() == [3, 3]
+    assert matriz["modelo"].tolist() == ["M0", "M1", "M2"]  # M2 desde la sesión 6
+    assert matriz["n_pliegues"].tolist() == [3, 3, 3]
     assert list(pred.columns[:5]) == ["modelo", "pliegue", "ts_utc", "observado", "predicho"]
-    assert len(pred) == 2 * 3 * 24
+    assert len(pred) == 3 * 3 * 24
     for col in ["cv_rmse_prueba_media", "cv_rmse_prueba_de", "nmbe_muestra", "r2_muestra",
                 "mae_muestra", "p", "horas_sin_prediccion"]:
         assert col in matriz.columns

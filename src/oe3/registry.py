@@ -17,12 +17,17 @@ ellos, entrenando cada día solo con los anteriores). Se acepta solo si (1) su C
 peor que el de la vigente y (2) los días añadidos no tienen episodios abiertos del CUSUM
 (desviaciones sin explicar en eventos.csv). La decisión queda registrada con su motivo.
 
-Ejecutar ``uv run python -m oe3.registry proponer --hasta AAAA-MM-DD --motivo "texto"``.
+Órdenes:
+
+    uv run python -m oe3.registry proponer --hasta AAAA-MM-DD --motivo "texto" [--simular]
+    uv run python -m oe3.registry reiniciar --motivo "texto"
+    uv run python -m oe3.registry listar
 """
 
 import argparse
 import hashlib
 import pickle
+import shutil
 from datetime import datetime
 from pathlib import Path
 
@@ -31,15 +36,17 @@ import pandas as pd
 
 from oe3 import baseline, triggers
 from oe3.config import RAIZ, cargar_config, ruta_datos
-from oe3.evaluate import MODELOS, seleccionar_modelo
+from oe3.evaluate import MODELOS, entrenar_modelo, seleccionar_modelo
 from oe3.metrics import metricas
-from oe3.models import FORMULA_M1
+from oe3.models import FORMULA_M1, REJILLA_M2, p_metricas
 
 COLUMNAS = ["id", "fecha_creacion", "modelo", "formula", "p", "entrenamiento_inicio",
             "entrenamiento_fin", "sha256_dataset", "horas_entrenamiento", "cv_rmse_muestra",
             "nmbe_muestra", "r2_muestra", "cv_rmse_fuera", "nmbe_fuera", "fuera_origen",
             "sigma_kwh", "sigma_origen", "estado", "motivo"]
-FORMULAS = {"M0": "promedio de energia_kwh por (hora local, tipo_dia)", "M1": FORMULA_M1}
+FORMULAS = {"M0": "promedio de energia_kwh por (hora local, tipo_dia)", "M1": FORMULA_M1,
+            "M2": "HistGradientBoosting(hora, tipo_dia, ventana_aires, temp_c, punto_rocio_c); "
+                  f"rejilla de {len(REJILLA_M2)} combinaciones, validación con el último día"}
 
 
 # ------------------------------------------------------------------------------------ rutas
@@ -90,7 +97,8 @@ def _crear_artefacto(df, cfg, modelo_nombre, ini, fin, predicciones=None) -> dic
     lb, _ = baseline.aplicar(df, cfg, art)
     art["sigma_cusum"] = triggers.estimar_sigma(lb, cfg, predicciones, modelo_nombre)
     ent = lb[(lb["periodo"] == "entrenamiento") & lb["usar_entrenamiento"].astype(bool)]
-    art["metricas_muestra"] = metricas(ent["energia_kwh"], ent["esperado_kwh"], art["modelo"].p)
+    art["metricas_muestra"] = metricas(ent["energia_kwh"], ent["esperado_kwh"],
+                                       p_metricas(art["modelo"]))
     return art
 
 
@@ -121,8 +129,10 @@ def cargar_version(id_: str, cfg: dict, carpeta=None) -> dict:
         return pickle.load(f)
 
 
-def crear_v1(cfg, df, matriz=None, predicciones=None, csv=None, carpeta=None) -> dict:
-    """Crea v1 (vigente) con el periodo de linea_base y el modelo seleccionado."""
+def crear_v1(cfg, df, matriz=None, predicciones=None, csv=None, carpeta=None,
+             escribir=True) -> dict:
+    """Crea v1 (vigente) con el periodo de linea_base y el modelo seleccionado. Con
+    ``escribir=False`` solo la entrena en memoria."""
     csv, carpeta = rutas(cfg, csv, carpeta)
     modelo = seleccionar_modelo(matriz, cfg)[0] if matriz is not None else "M0"
     lb_cfg = cfg["linea_base"]
@@ -137,6 +147,8 @@ def crear_v1(cfg, df, matriz=None, predicciones=None, csv=None, carpeta=None) ->
                      "nmbe": fila["nmbe_prueba_media"].iloc[0],
                      "origen": f"validación por origen móvil ({int(fila['n_pliegues'].iloc[0])} "
                                "pliegues)"}
+    if not escribir:
+        return art
     _guardar_artefacto(art, carpeta)
     registro = pd.concat([leer_registro(csv), pd.DataFrame(
         [_fila(art, df, "vigente", "primera versión (periodo de config.yaml)", fuera)])],
@@ -145,8 +157,10 @@ def crear_v1(cfg, df, matriz=None, predicciones=None, csv=None, carpeta=None) ->
     return art
 
 
-def obtener_vigente(cfg, df, matriz=None, predicciones=None, csv=None, carpeta=None):
+def obtener_vigente(cfg, df, matriz=None, predicciones=None, csv=None, carpeta=None,
+                    escribir=True):
     """Versión vigente; la crea como v1 si el registro está vacío. Devuelve (artefacto, avisos).
+    Con ``escribir=False`` no guarda nada (la v1 o el modelo reconstruido quedan en memoria).
 
     Si el registro existe pero falta el modelo serializado (por ejemplo, en un clon nuevo del
     repositorio), se reconstruye con el modelo y el periodo registrados, y se avisa si el
@@ -161,7 +175,9 @@ def obtener_vigente(cfg, df, matriz=None, predicciones=None, csv=None, carpeta=N
         if predicciones is None and csv is None:
             ruta = ruta_datos(cfg, "procesados") / "predicciones.parquet"
             predicciones = pd.read_parquet(ruta) if ruta.exists() else None
-        return crear_v1(cfg, df, matriz, predicciones, csv, carpeta), ["Se creó la versión v1."]
+        art = crear_v1(cfg, df, matriz, predicciones, csv, carpeta, escribir)
+        return art, ["Se creó la versión v1." if escribir else "No hay versión vigente: se usa "
+                     "una v1 en memoria, sin guardarla."]
     fila = vigente.iloc[-1]
     avisos = []
     archivo = carpeta_p / f"{fila['id']}.pkl"
@@ -173,7 +189,8 @@ def obtener_vigente(cfg, df, matriz=None, predicciones=None, csv=None, carpeta=N
                                fila["entrenamiento_fin"])
         art["id"] = fila["id"]
         art["sigma_cusum"].update(sigma=float(fila["sigma_kwh"]), origen=fila["sigma_origen"])
-        _guardar_artefacto(art, carpeta_p)
+        if escribir:
+            _guardar_artefacto(art, carpeta_p)
         avisos.append(f"Faltaba el modelo serializado de {fila['id']}: se reconstruyó con el "
                       "modelo y el periodo registrados.")
     if sha256_dataset(df) != fila["sha256_dataset"]:
@@ -194,16 +211,17 @@ def _predicciones_origen_movil(df, cfg, modelo_nombre, ini, dias) -> pd.Series:
         ent = df[(dia >= pd.Timestamp(ini)) & (dia < pd.Timestamp(d))
                  & df["usar_entrenamiento"].astype(bool)]
         hoy = (dia == pd.Timestamp(d)).to_numpy()
-        pred[hoy] = MODELOS[modelo_nombre](ent).predecir(df[hoy]).to_numpy()
+        pred[hoy] = entrenar_modelo(MODELOS[modelo_nombre], ent, cfg).predecir(df[hoy]).to_numpy()
     return pred
 
 
 def proponer_actualizacion(cfg: dict, hasta, motivo: str, *, df=None, eventos=None, matriz=None,
-                           predicciones=None, csv=None, carpeta=None) -> dict:
+                           predicciones=None, csv=None, carpeta=None, simular=False) -> dict:
     """Evalúa una candidata con el periodo extendido hasta ``hasta`` y registra la decisión.
 
+    Con ``simular=True`` evalúa y devuelve la decisión sin escribir nada (ni registro ni modelos).
     Devuelve un dict con id, decision ("aceptada" o "rechazada"), razon, cv_vigente,
-    cv_candidata y episodios_abiertos.
+    cv_candidata, episodios_abiertos y simulada.
     """
     from oe3.clean import leer_eventos
 
@@ -217,7 +235,7 @@ def proponer_actualizacion(cfg: dict, hasta, motivo: str, *, df=None, eventos=No
         ruta = ruta_datos(cfg, "procesados") / "predicciones.parquet"
         predicciones = pd.read_parquet(ruta) if ruta.exists() else None
 
-    vig, _ = obtener_vigente(cfg, df, matriz, predicciones, csv, carpeta)
+    vig, _ = obtener_vigente(cfg, df, matriz, predicciones, csv, carpeta, escribir=not simular)
     hasta = pd.Timestamp(hasta).date()
     dias = sorted(d for d in df["dia_operativo"].unique() if vig["entrenamiento_fin"] < d <= hasta)
     if not dias:
@@ -253,8 +271,14 @@ def proponer_actualizacion(cfg: dict, hasta, motivo: str, *, df=None, eventos=No
             f"{m_vig['cv_rmse']:.2f} %) y sin episodios abiertos")
 
     registro = leer_registro(csv_p)
+    nuevo_id = _nuevo_id(registro)
+    resultado = {"id": nuevo_id, "decision": decision, "razon": razon,
+                 "cv_vigente": m_vig["cv_rmse"], "cv_candidata": m_cand["cv_rmse"],
+                 "episodios_abiertos": len(abiertos), "simulada": simular}
+    if simular:
+        return resultado
     art = _crear_artefacto(df, cfg, modelo, vig["entrenamiento_inicio"], hasta, predicciones)
-    art["id"] = _nuevo_id(registro)
+    art["id"] = nuevo_id
     _guardar_artefacto(art, carpeta_p)
     fuera = {"cv_rmse": m_cand["cv_rmse"], "nmbe": m_cand["nmbe"],
              "origen": f"origen móvil en {len(dias)} días añadidos ({dias[0]} a {dias[-1]}, "
@@ -265,9 +289,48 @@ def proponer_actualizacion(cfg: dict, hasta, motivo: str, *, df=None, eventos=No
     registro = pd.concat([registro, pd.DataFrame(
         [_fila(art, df, estado, f"{motivo} | {decision}: {razon}", fuera)])], ignore_index=True)
     _guardar_registro(registro, csv_p)
-    return {"id": art["id"], "decision": decision, "razon": razon,
-            "cv_vigente": m_vig["cv_rmse"], "cv_candidata": m_cand["cv_rmse"],
-            "episodios_abiertos": len(abiertos)}
+    return resultado
+
+
+# ------------------------------------------------------------------------------- reinicio
+
+
+def reiniciar(cfg: dict, motivo: str, *, entrada=input, csv=None, carpeta=None,
+              archivo_reportes=None, archivo_datos=None):
+    """Archiva el registro y los modelos para que la siguiente ejecución cree una v1 nueva.
+
+    Pide confirmación (hay que escribir "si"). Mueve reports/versiones_lb.csv a
+    reports/archivo/versiones_lb_<fecha>.csv, con una fila final que anota el reinicio y su
+    motivo, y data/processed/versiones_lb/ a data/processed/archivo/versiones_lb_<fecha>/.
+    Devuelve las rutas archivadas, o None si no se confirmó.
+    """
+    csv_p, carpeta_p = rutas(cfg, csv, carpeta)
+    archivo_reportes = Path(archivo_reportes) if archivo_reportes else RAIZ / "reports" / "archivo"
+    archivo_datos = (Path(archivo_datos) if archivo_datos
+                     else ruta_datos(cfg, "procesados") / "archivo")
+    respuesta = entrada(f"Se archivarán {csv_p.name} y los modelos de {carpeta_p.name}/; la "
+                        "siguiente ejecución creará una v1 nueva. Escriba si para confirmar: ")
+    if str(respuesta).strip().lower() != "si":
+        return None
+    ahora = datetime.now()
+    sello = ahora.strftime("%Y%m%dT%H%M%S")
+    archivados = {}
+    if csv_p.exists():
+        registro = leer_registro(csv_p)
+        nota = {c: np.nan for c in COLUMNAS}
+        nota.update(id="reinicio", fecha_creacion=ahora.strftime("%Y-%m-%dT%H:%M:%S"),
+                    estado="archivada", motivo=f"reinicio del registro: {motivo}")
+        registro = pd.concat([registro, pd.DataFrame([nota])], ignore_index=True)
+        destino = archivo_reportes / f"versiones_lb_{sello}.csv"
+        _guardar_registro(registro, destino)
+        csv_p.unlink()
+        archivados["registro"] = destino
+    if carpeta_p.exists():
+        archivo_datos.mkdir(parents=True, exist_ok=True)
+        destino = archivo_datos / f"versiones_lb_{sello}"
+        shutil.move(str(carpeta_p), str(destino))
+        archivados["modelos"] = destino
+    return archivados
 
 
 def main(argv=None):
@@ -276,12 +339,23 @@ def main(argv=None):
     p = sub.add_parser("proponer", help="evaluar una candidata con el periodo extendido")
     p.add_argument("--hasta", required=True, help="último día operativo (AAAA-MM-DD)")
     p.add_argument("--motivo", required=True)
+    p.add_argument("--simular", action="store_true",
+                   help="evaluar y mostrar la decisión sin escribir nada")
+    r = sub.add_parser("reiniciar", help="archivar el registro para empezar con una v1 nueva")
+    r.add_argument("--motivo", required=True)
     sub.add_parser("listar", help="mostrar el registro")
     args = parser.parse_args(argv)
     cfg = cargar_config()
     if args.orden == "proponer":
-        r = proponer_actualizacion(cfg, args.hasta, args.motivo)
-        print(f"Candidata {r['id']}: {r['decision']}. {r['razon']}")
+        r = proponer_actualizacion(cfg, args.hasta, args.motivo, simular=args.simular)
+        pre = "[SIMULACIÓN, no se escribió nada] " if args.simular else ""
+        print(f"{pre}Candidata {r['id']}: {r['decision']}. {r['razon']}")
+        return r
+    if args.orden == "reiniciar":
+        r = reiniciar(cfg, args.motivo)
+        print("Reinicio cancelado." if r is None else
+              "Archivado: " + ", ".join(str(v) for v in r.values())
+              + ". La siguiente ejecución del flujo creará una v1 nueva.")
         return r
     print(leer_registro(rutas(cfg)[0]).to_string(index=False))
 

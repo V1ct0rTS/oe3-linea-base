@@ -3,9 +3,13 @@
 Solo usan entradas exógenas: hora local, tipo de día, ventana de los aires y clima. Nada de
 rezagos del consumo ni variables eléctricas del medidor.
 
-Todos devuelven un objeto con ``nombre``, ``p`` (número de parámetros) y ``predecir(df)``. Si una
-fila de ``df`` tiene una combinación hora × tipo_dia que no estaba en el entrenamiento, su
-predicción queda vacía (NaN): no se rellena.
+Todos devuelven un objeto con ``nombre``, ``p`` (número de parámetros; None en M2) y
+``predecir(df)``. Si una fila de ``df`` tiene una combinación hora × tipo_dia que no estaba en el
+entrenamiento, su predicción queda vacía (NaN): no se rellena.
+
+- M0: perfil típico por (hora, tipo_dia).
+- M1: OLS con hora × tipo_dia y clima dentro de la ventana de los aires.
+- M2: HistGradientBoostingRegressor con las mismas entradas que M1.
 """
 
 import warnings
@@ -104,6 +108,96 @@ def ajustar_m1(train: pd.DataFrame) -> ModeloM1:
     return ModeloM1(resultado, vistas)
 
 
-def ajustar_m2(train, cfg):
-    """Gradient boosting con las mismas entradas que M1."""
-    raise NotImplementedError("Pendiente: T28")
+# ------------------------------------------------------------------------------------------ M2
+
+# Rejilla pequeña de hiperparámetros (decisión de método, no depende de los datos).
+REJILLA_M2 = [
+    {"max_depth": d, "learning_rate": lr, "max_iter": it}
+    for d in (2, 4) for lr in (0.05, 0.1) for it in (100, 300)
+]
+ENTRADAS_M2 = ["hora", "tipo_dia", "ventana_aires", "temp_c", "punto_rocio_c"]
+
+
+def _matriz_m2(df: pd.DataFrame) -> np.ndarray:
+    """Entradas exógenas de M2: hora y tipo_dia (categóricas, codificadas como enteros),
+    ventana_aires (0/1) y clima. Sin rezagos del consumo ni variables eléctricas."""
+    return np.column_stack([
+        df["hora"].to_numpy(float),
+        (df["tipo_dia"] == "finde").to_numpy(float),
+        df["ventana_aires"].astype(float).to_numpy(),
+        df["temp_c"].to_numpy(float),
+        df["punto_rocio_c"].to_numpy(float),
+    ])
+
+
+def _hgb(params: dict, semilla: int):
+    from sklearn.ensemble import HistGradientBoostingRegressor
+
+    return HistGradientBoostingRegressor(
+        categorical_features=[True, True, False, False, False], early_stopping=False,
+        random_state=semilla, **params)
+
+
+class ModeloM2:
+    """HistGradientBoostingRegressor con las entradas exógenas de M1.
+
+    No tiene un número de parámetros comparable con M0 y M1: ``p`` es None, las métricas
+    dentro de la muestra se calculan sin la corrección por p y la selección usa
+    seleccion.orden_complejidad.
+    """
+
+    nombre = "M2"
+    p = None
+
+    def __init__(self, estimador, params: dict, dia_validacion, vistas: pd.MultiIndex,
+                 rmse_validacion: dict):
+        self.estimador = estimador
+        self.params = params
+        self.dia_validacion = dia_validacion
+        self.vistas = vistas
+        self.rmse_validacion = rmse_validacion
+
+    def predecir(self, df: pd.DataFrame) -> pd.Series:
+        pred = pd.Series(np.nan, index=df.index, name="predicho")
+        usable = (_combinaciones(df).isin(self.vistas)
+                  & df[["temp_c", "punto_rocio_c"]].notna().all(axis=1).to_numpy())
+        if usable.any():
+            pred[usable] = self.estimador.predict(_matriz_m2(df[usable]))
+        return pred
+
+
+def ajustar_m2(train: pd.DataFrame, cfg: dict | None = None) -> ModeloM2:
+    """Gradient boosting con las mismas entradas que M1.
+
+    Los hiperparámetros se eligen solo con ``train``: cada combinación de REJILLA_M2 se entrena
+    sin el último día operativo de ``train`` y se evalúa (RMSE) en ese día; la mejor se reentrena
+    con todo ``train``. El día de prueba de un pliegue nunca interviene. Semilla:
+    proyecto.semilla.
+    """
+    if cfg is None:
+        from oe3.config import cargar_config
+        cfg = cargar_config()
+    semilla = cfg["proyecto"]["semilla"]
+    datos = train.dropna(subset=[OBJETIVO, "temp_c", "punto_rocio_c"])
+    dias = sorted(datos["dia_operativo"].unique())
+    rmse = {}
+    if len(dias) >= 2:
+        validacion = (datos["dia_operativo"] == dias[-1]).to_numpy()
+        x_ent, y_ent = _matriz_m2(datos[~validacion]), datos.loc[~validacion, OBJETIVO]
+        x_val, y_val = _matriz_m2(datos[validacion]), datos.loc[validacion, OBJETIVO].to_numpy()
+        for i, params in enumerate(REJILLA_M2):
+            pred = _hgb(params, semilla).fit(x_ent, y_ent).predict(x_val)
+            rmse[i] = float(np.sqrt(np.mean((y_val - pred) ** 2)))
+        mejor = REJILLA_M2[min(rmse, key=rmse.get)]
+    else:
+        mejor = REJILLA_M2[0]
+    estimador = _hgb(mejor, semilla).fit(_matriz_m2(datos), datos[OBJETIVO])
+    return ModeloM2(estimador, mejor, dias[-1] if len(dias) >= 2 else None,
+                    _combinaciones(datos).unique(),
+                    {str(REJILLA_M2[i]): v for i, v in rmse.items()})
+
+
+def p_metricas(modelo) -> int:
+    """p para la corrección n − p de las métricas dentro de la muestra (0 si el modelo no
+    tiene un número de parámetros comparable, como M2)."""
+    return modelo.p if modelo.p is not None else 0

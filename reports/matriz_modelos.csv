@@ -1,3 +1,4 @@
-modelo,n_pliegues,horas_prueba,horas_sin_prediccion,cv_rmse_prueba_media,cv_rmse_prueba_de,nmbe_prueba_media,nmbe_prueba_de,r2_prueba_media,r2_prueba_de,mae_prueba_media,mae_prueba_de,p,horas_muestra,cv_rmse_muestra,nmbe_muestra,r2_muestra,mae_muestra
-M0,0,0,0,,,,,,,,,48,138,17.928075129012786,1.0374653838313723e-15,0.8884638266532106,0.8944857003159635
-M1,0,0,0,,,,,,,,,50,138,17.92853330186563,4.1380721559637685e-14,0.8909368340242132,0.8846798467883087
+modelo,n_pliegues,horas_prueba,horas_sin_prediccion,cv_rmse_prueba_media,cv_rmse_prueba_de,nmbe_prueba_media,nmbe_prueba_de,r2_prueba_media,r2_prueba_de,mae_prueba_media,mae_prueba_de,rho1,durbin_watson,ljung_box_p,n_efectivo,p,correccion_p,horas_muestra,cv_rmse_muestra,nmbe_muestra,r2_muestra,mae_muestra
+M0,0,0,0,,,,,,,,,,,,,48.0,sí,138,17.928075129012786,1.0374653838313723e-15,0.8884638266532106,0.8944857003159635
+M1,0,0,0,,,,,,,,,,,,,50.0,sí,138,17.92853330186563,4.1380721559637685e-14,0.8909368340242132,0.8846798467883087
+M2,0,0,0,,,,,,,,,,,,,,no (M2 sin p comparable),138,15.762828346465588,9.220798878029544e-09,0.8677933554570387,1.1142372817424848

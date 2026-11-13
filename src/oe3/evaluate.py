@@ -11,6 +11,7 @@ Ejecutar ``uv run python -m oe3.evaluate [--ventana-inicial N]``.
 """
 
 import argparse
+import inspect
 import warnings
 from dataclasses import dataclass
 
@@ -18,11 +19,34 @@ import numpy as np
 import pandas as pd
 
 from oe3.config import RAIZ, cargar_config, ruta_datos
+from oe3.diagnostics import estadisticos_residuos, serie_residuos
 from oe3.metrics import metricas
-from oe3.models import ajustar_m0, ajustar_m1
+from oe3.models import ajustar_m0, ajustar_m1, ajustar_m2, p_metricas
 
-MODELOS = {"M0": ajustar_m0, "M1": ajustar_m1}
+MODELOS = {"M0": ajustar_m0, "M1": ajustar_m1, "M2": ajustar_m2}
 METRICAS = ["cv_rmse", "nmbe", "r2", "mae"]
+DIAGNOSTICOS = ["rho1", "durbin_watson", "ljung_box_p", "n_efectivo"]
+
+
+def curva_aprendizaje(detalle: pd.DataFrame) -> pd.DataFrame:
+    """Curva de aprendizaje (T32): CV(RMSE) fuera de muestra según los días de entrenamiento.
+
+    Con la validación por origen móvil, cada pliegue entrena con un día más que el anterior; la
+    tabla promedia los pliegues con el mismo número de días (uno por número si el horizonte es
+    de un día). Columnas: modelo, dias_entrenamiento, cv_rmse, nmbe, pliegues.
+    """
+    if detalle is None or detalle.empty:
+        return pd.DataFrame(columns=["modelo", "dias_entrenamiento", "cv_rmse", "nmbe", "pliegues"])
+    return (detalle.groupby(["modelo", "dias_entrenamiento"], as_index=False)
+            .agg(cv_rmse=("cv_rmse", "mean"), nmbe=("nmbe", "mean"), pliegues=("pliegue", "size")))
+
+
+def entrenar_modelo(ajustar, train: pd.DataFrame, cfg: dict):
+    """Llama a la función de ajuste pasándole cfg solo si la acepta (M2 la usa para la
+    semilla)."""
+    if len(inspect.signature(ajustar).parameters) >= 2:
+        return ajustar(train, cfg)
+    return ajustar(train)
 
 
 @dataclass
@@ -100,7 +124,7 @@ def evaluar(df: pd.DataFrame, cfg: dict, ventana_inicial_dias=None, modelos=None
     detalle, predicciones = [], []
     for nombre, ajustar in modelos.items():
         for pl in pliegues:
-            modelo = ajustar(pl.entrenamiento)
+            modelo = entrenar_modelo(ajustar, pl.entrenamiento, cfg)
             pred = modelo.predecir(pl.prueba)
             usar = pl.prueba["usar_entrenamiento"].to_numpy(bool)
             obs = pl.prueba["energia_kwh"]
@@ -139,10 +163,14 @@ def evaluar(df: pd.DataFrame, cfg: dict, ventana_inicial_dias=None, modelos=None
         for k in METRICAS:
             fila[f"{k}_prueba_media"] = d[k].mean() if len(d) else np.nan
             fila[f"{k}_prueba_de"] = d[k].std(ddof=1) if len(d) > 1 else np.nan
+        # diagnóstico de los residuos fuera de muestra (todas las horas de prueba usables)
+        diag = estadisticos_residuos(serie_residuos(predicciones[predicciones["modelo"] == nombre]))
+        fila.update({k: diag[k] for k in DIAGNOSTICOS})
         if len(completo):
-            modelo = ajustar(completo)
-            m = metricas(completo["energia_kwh"], modelo.predecir(completo), p=modelo.p)
-            fila["p"] = modelo.p
+            modelo = entrenar_modelo(ajustar, completo, cfg)
+            m = metricas(completo["energia_kwh"], modelo.predecir(completo), p=p_metricas(modelo))
+            fila["p"] = modelo.p if modelo.p is not None else np.nan
+            fila["correccion_p"] = "sí" if modelo.p is not None else "no (M2 sin p comparable)"
             fila["horas_muestra"] = m["n"]
             fila.update({f"{k}_muestra": m[k] for k in METRICAS})
         filas.append(fila)
@@ -181,14 +209,30 @@ def informe_matriz(matriz, detalle, cfg, ventana_usada, avisos=()) -> str:
                       f"{r['horas_sin_prediccion']} | " + " | ".join(celdas) + " |")
     lineas += [
         "",
+        "## Diagnóstico de los residuos de prueba (horas usables de todos los pliegues)",
+        "",
+        ("rho1 = autocorrelación de orden 1; DW = Durbin-Watson; Ljung-Box con 24 rezagos; "
+        "n efectivo = n(1 − rho1)/(1 + rho1) (ASHRAE Guideline 14). Detalle en "
+        "`reports/residuos.md`."),
+        "",
+        "| modelo | rho1 | DW | p Ljung-Box | n efectivo |",
+        "|---|---:|---:|---:|---:|",
+        *[f"| {r['modelo']} | {f(r['rho1'])} | {f(r['durbin_watson'])} | "
+          f"{f(r['ljung_box_p'], 3)} | {f(r['n_efectivo'], 0)} |" for _, r in matriz.iterrows()],
+        "",
         "## Dentro de la muestra (ajuste con todas las horas usables del periodo, con p)",
         "",
-        "| modelo | p | horas | CV(RMSE) | NMBE | R² | MAE |",
-        "|---|---:|---:|---:|---:|---:|---:|",
+        ("M2 no tiene un número de parámetros comparable: sus métricas dentro de la muestra van "
+        "sin la corrección por p (columna «corrección p»)."),
+        "",
+        "| modelo | p | corrección p | horas | CV(RMSE) | NMBE | R² | MAE |",
+        "|---|---:|---|---:|---:|---:|---:|---:|",
     ]
     for _, r in matriz.iterrows():
-        if "p" in r and pd.notna(r.get("p")):
-            lineas.append(f"| {r['modelo']} | {int(r['p'])} | {int(r['horas_muestra'])} | "
+        if pd.notna(r.get("horas_muestra")):
+            p = "—" if pd.isna(r.get("p")) else int(r["p"])
+            lineas.append(f"| {r['modelo']} | {p} | {r['correccion_p']} | "
+                          f"{int(r['horas_muestra'])} | "
                           + " | ".join(f(r[f"{k}_muestra"]) for k in METRICAS) + " |")
     if len(detalle):
         lineas += [
@@ -200,7 +244,8 @@ def informe_matriz(matriz, detalle, cfg, ventana_usada, avisos=()) -> str:
             "|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
             *[
                 f"| {r.modelo} | {r.pliegue} | {r.dia_prueba} | {r.dias_entrenamiento} | "
-                f"{r.horas_entrenamiento} | {r.p} | {r.horas_prueba} | {r.horas_sin_prediccion}"
+                f"{r.horas_entrenamiento} | {'—' if pd.isna(r.p) else int(r.p)} | "
+                f"{r.horas_prueba} | {r.horas_sin_prediccion}"
                 f" | {f(r.cv_rmse)} | {f(r.nmbe)} | {f(r.r2)} | {f(r.mae)} |"
                 for r in detalle.itertuples()
             ],
@@ -210,30 +255,33 @@ def informe_matriz(matriz, detalle, cfg, ventana_usada, avisos=()) -> str:
     return "\n".join(lineas) + "\n"
 
 
-MODELO_POR_DEFECTO = "M0"
-
-
 def seleccionar_modelo(matriz: pd.DataFrame, cfg: dict) -> tuple[str, str]:
     """Regla de selección (T33). Devuelve (modelo, explicación).
 
     Entre los modelos con pliegues válidos (n_pliegues > 0 y CV(RMSE) de prueba finito), se elige
-    el de menos parámetros cuyo CV(RMSE) medio de prueba no supere al mejor en más de
-    seleccion.tolerancia_cvrmse_pp puntos porcentuales; si empatan en parámetros, el de menor
-    CV(RMSE). Sin pliegues válidos se usa M0, el modelo más simple.
+    el más simple según seleccion.orden_complejidad cuyo CV(RMSE) medio de prueba no supere al
+    mejor en más de seleccion.tolerancia_cvrmse_pp puntos porcentuales. Se usa ese orden y no p
+    porque M2 no tiene un número de parámetros comparable. Sin pliegues válidos se usa el primero
+    del orden.
     """
-    tol = cfg["seleccion"]["tolerancia_cvrmse_pp"]
+    sel = cfg["seleccion"]
+    tol = sel["tolerancia_cvrmse_pp"]
+    orden = list(sel["orden_complejidad"])
     validos = matriz[(matriz["n_pliegues"] > 0) & np.isfinite(matriz["cv_rmse_prueba_media"])]
     if validos.empty:
-        return MODELO_POR_DEFECTO, (
-            f"No hay pliegues válidos para comparar los modelos; se usa {MODELO_POR_DEFECTO}, "
-            "el más simple, hasta que haya días suficientes para la validación.")
+        return orden[0], (
+            f"No hay pliegues válidos para comparar los modelos; se usa {orden[0]}, el más simple "
+            "según seleccion.orden_complejidad, hasta que haya días suficientes para la "
+            "validación.")
     mejor = validos["cv_rmse_prueba_media"].min()
     dentro = validos[validos["cv_rmse_prueba_media"] <= mejor + tol]
-    elegido = dentro.sort_values(["p", "cv_rmse_prueba_media"]).iloc[0]
+    rango = dentro["modelo"].map(lambda m: orden.index(m) if m in orden else len(orden))
+    elegido = dentro.assign(_rango=rango.to_numpy()).sort_values(
+        ["_rango", "cv_rmse_prueba_media"]).iloc[0]
     return elegido["modelo"], (
         f"Mejor CV(RMSE) de prueba: {mejor:.2f} %. Dentro de la tolerancia de {tol} puntos: "
-        f"{', '.join(dentro['modelo'])}. Se elige {elegido['modelo']} (p = {int(elegido['p'])}, "
-        f"CV(RMSE) {elegido['cv_rmse_prueba_media']:.2f} %).")
+        f"{', '.join(dentro['modelo'])}. Se elige {elegido['modelo']}, el más simple según el orden "
+        f"{' < '.join(orden)} (CV(RMSE) {elegido['cv_rmse_prueba_media']:.2f} %).")
 
 
 def informe_seleccion(modelo: str, explicacion: str, cfg: dict) -> str:
@@ -245,11 +293,13 @@ def informe_seleccion(modelo: str, explicacion: str, cfg: dict) -> str:
         "",
         "## Regla",
         "",
-        ("Entre los modelos con pliegues válidos de la validación por origen móvil, se elige el de "
-        "menos parámetros (p) cuyo CV(RMSE) medio de prueba no supere al mejor en más de "
-        f"{cfg['seleccion']['tolerancia_cvrmse_pp']} puntos porcentuales "
-        "(`seleccion.tolerancia_cvrmse_pp`). Si empatan en p, el de menor CV(RMSE). Sin pliegues "
-        f"válidos se usa {MODELO_POR_DEFECTO}."),
+        ("Entre los modelos con pliegues válidos de la validación por origen móvil, se elige el "
+        f"más simple según `seleccion.orden_complejidad` "
+        f"({' < '.join(cfg['seleccion']['orden_complejidad'])}) cuyo CV(RMSE) medio de prueba no "
+        f"supere al mejor en más de {cfg['seleccion']['tolerancia_cvrmse_pp']} puntos "
+        "porcentuales (`seleccion.tolerancia_cvrmse_pp`). Se usa ese orden y no p porque M2 no "
+        "tiene un número de parámetros comparable. Sin pliegues válidos se usa el primero del "
+        "orden."),
         "",
         "## Modelo elegido",
         "",
@@ -259,7 +309,7 @@ def informe_seleccion(modelo: str, explicacion: str, cfg: dict) -> str:
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Validación por origen móvil de M0 y M1.")
+    parser = argparse.ArgumentParser(description="Validación por origen móvil de M0, M1 y M2.")
     parser.add_argument("--ventana-inicial", type=int, default=None,
                         help="sobrescribe validacion.ventana_inicial_dias solo en esta corrida")
     args = parser.parse_args(argv)
@@ -275,6 +325,7 @@ def main(argv=None):
     (reportes / "matriz_modelos.md").write_text(
         informe_matriz(matriz, detalle, cfg, ventana, avisos), encoding="utf-8")
     predicciones.to_parquet(ruta_datos(cfg, "procesados") / "predicciones.parquet", index=False)
+    detalle.to_csv(reportes / "pliegues_detalle.csv", index=False, float_format="%.4f")
     modelo, explicacion = seleccionar_modelo(matriz, cfg)
     (reportes / "seleccion_modelo.md").write_text(
         informe_seleccion(modelo, explicacion, cfg), encoding="utf-8")

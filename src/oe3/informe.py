@@ -152,7 +152,7 @@ def _seccion_disparadores(alertas: pd.DataFrame, estado: pd.DataFrame, sigma_inf
             "acción sugerida": alertas["accion"], "detalle": alertas["detalle"],
         }).to_html(index=False, border=0)
     return (
-        "<h2 id='disparadores'>6. Disparadores de revisión</h2>"
+        "<h2 id='disparadores'>Disparadores de revisión</h2>"
         "<p>Se evalúan sobre el periodo de reporte. Acciones sugeridas según el Anexo de la "
         "Circular 088 de 2023: <em>revisar datos</em>, <em>investigar causa</em>, <em>ajuste</em> "
         "(cambio temporal u operativo dentro de la frontera) o <em>actualización</em> (nueva "
@@ -227,7 +227,7 @@ def _seccion_versiones(versiones) -> str:
         "estado": versiones["estado"], "motivo": versiones["motivo"],
     }).to_html(index=False, border=0)
     return (
-        "<h2 id='versiones'>8. Versiones de la línea base</h2>"
+        "<h2 id='versiones'>Versiones de la línea base</h2>"
         "<p>El flujo no reentrena la línea base: predice con la versión vigente. Una versión "
         "nueva entra solo con <code>uv run python -m oe3.registry proponer --hasta AAAA-MM-DD "
         "--motivo \"…\"</code>, si su CV(RMSE) fuera de muestra en los días añadidos no es peor "
@@ -246,7 +246,7 @@ def _seccion_deteccion(tabla: pd.DataFrame, info: dict, figura, cfg: dict) -> st
         "falsas alarmas (sin escalón)": tabla["tasa_falsas_alarmas"].map("{:.0%}".format),
     }).to_html(index=False, border=0)
     return (
-        "<h2 id='deteccion'>7. Prueba de detección</h2>"
+        "<h2 id='deteccion'>Prueba de detección</h2>"
         "<p>Remuestreo con reemplazo (bootstrap) de las desviaciones diarias con las que se "
         f"estimó sigma ({html.escape(info.get('origen', 'entrenamiento'))}): "
         f"{int(tabla['repeticiones'].iloc[0])} series de "
@@ -266,8 +266,54 @@ def _seccion_deteccion(tabla: pd.DataFrame, info: dict, figura, cfg: dict) -> st
                        "del escalón.") if figura else ""))
 
 
+def _seccion_residuos(residuos_md, figuras: dict) -> str:
+    if residuos_md is None:
+        return ""
+    figs = "".join(
+        _figura(ruta, f"Diagnóstico de residuos: {nombre.replace('g_residuos_', '')}.")
+        for nombre, ruta in sorted(figuras.items()) if nombre.startswith("g_residuos_"))
+    return ("<h2 id='residuos'>Diagnóstico de residuos</h2>"
+            "<p>Residuos fuera de muestra de cada modelo (pliegues de validación) y dentro de la "
+            "muestra para la versión vigente. Una autocorrelación alta (rho1 cerca de 1, DW lejos "
+            "de 2, p de Ljung-Box pequeño) reduce el número efectivo de observaciones independientes "
+            "y hace que la incertidumbre de la línea base sea mayor de lo que sugiere n.</p>"
+            + md_a_html(residuos_md, nivel_base=2) + figs)
+
+
+def _seccion_curva(curva, figura) -> str:
+    if curva is None:
+        return ""
+    if curva.empty:
+        tabla = "<p>Sin pliegues de validación con la configuración actual.</p>"
+    else:
+        t = curva.pivot(index="dias_entrenamiento", columns="modelo", values="cv_rmse")
+        t.index.name = "días de entrenamiento"
+        tabla = t.map(lambda v: "—" if pd.isna(v) else f"{v:.1f} %").to_html(border=0)
+    return ("<h2 id='aprendizaje'>Curva de aprendizaje</h2>"
+            "<p>CV(RMSE) fuera de muestra del día de prueba según los días de entrenamiento de "
+            "cada pliegue (validación por origen móvil). Si la curva sigue bajando, más días de "
+            "entrenamiento todavía mejoran la línea base; si se aplana, el modelo ya no gana con "
+            "más datos.</p>" + tabla
+            + (_figura(figura, "Curva de aprendizaje por modelo.") if figura else ""))
+
+
+def _numerar(secciones: list[str]) -> tuple[str, str]:
+    """Numera los títulos h2 en orden y arma el índice. Devuelve (cuerpo, indice)."""
+    cuerpo = "".join(s for s in secciones if s)
+    entradas = []
+
+    def numerar(m):
+        entradas.append((m.group(1), m.group(3)))
+        return f"<h2 id='{m.group(1)}'>{len(entradas)}. {m.group(3)}</h2>"
+
+    cuerpo = re.sub(r"<h2 id='([^']+)'>(\d+\. )?([^<]+)</h2>", numerar, cuerpo)
+    indice = "".join(f"<li><a href='#{a}'>{t}</a></li>" for a, t in entradas)
+    return cuerpo, indice
+
+
 def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md, lb, info,
-                    enpi, figuras, disparadores=None, deteccion=None, versiones=None) -> Path:
+                    enpi, figuras, disparadores=None, deteccion=None, versiones=None,
+                    residuos_md=None, curva=None) -> Path:
     """Escribe el informe HTML en ``salida`` y devuelve su ruta.
 
     ``disparadores`` = el dict de triggers.evaluar_todo (o la tupla (alertas, estado)),
@@ -289,18 +335,20 @@ def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md,
 
     secciones = []
     secciones.append(
-        "<h2 id='datos'>1. Datos y calidad</h2>"
+        "<h2 id='datos'>Datos y calidad</h2>"
         + md_a_html(calidad_md, nivel_base=2)
         + _figura(figuras["e_perfil_potencia"],
                   "Perfil horario medio de potencia por tipo de día; en gris, la ventana de los "
                   "aires según config.yaml. Las horas de mediodía laborable incluyen lecturas "
                   "saturadas del sensor (por encima de 100 A), ligeramente subestimadas."))
-    secciones.append("<h2 id='modelos'>2. Modelos y matriz comparativa</h2>"
+    secciones.append("<h2 id='modelos'>Modelos y matriz comparativa</h2>"
                      + md_a_html(matriz_md, nivel_base=2))
-    secciones.append("<h2 id='seleccion'>3. Modelo seleccionado</h2>"
+    secciones.append("<h2 id='seleccion'>Modelo seleccionado</h2>"
                      + md_a_html(seleccion_md, nivel_base=2))
+    secciones.append(_seccion_residuos(residuos_md, figuras))
+    secciones.append(_seccion_curva(curva, figuras.get("h_curva_aprendizaje")))
     secciones.append(
-        "<h2 id='linea-base'>4. Línea base y CUSUM</h2>"
+        "<h2 id='linea-base'>Línea base y CUSUM</h2>"
         f"<ul><li>Modelo: <strong>{info['modelo']}</strong> (p = {info['p']}).</li>"
         f"<li>Entrenamiento: días operativos {lb_cfg['entrenamiento_inicio']} a "
         f"{lb_cfg['entrenamiento_fin']}; {info['horas_entrenamiento']} horas utilizables de "
@@ -326,7 +374,7 @@ def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md,
         + _figura(figuras["c_residuos_entrenamiento"],
                   "Residuos de las horas utilizables del entrenamiento."))
     secciones.append(
-        "<h2 id='enpi'>5. EnPI diario</h2>"
+        "<h2 id='enpi'>EnPI diario</h2>"
         "<p>Índice = energía medida / energía esperada en las horas con predicción. Un día es "
         "completo si tiene 24 horas, todas con predicción y utilizables. La desviación "
         "acumulada suma solo las horas utilizables del periodo de reporte, como el CUSUM, y "
@@ -344,7 +392,7 @@ def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md,
                                             figuras.get("f_deteccion"), cfg))
     secciones.append(_seccion_versiones(versiones))
     secciones.append(
-        "<h2 id='limitaciones'>9. Limitaciones</h2>"
+        "<h2 id='limitaciones'>Limitaciones</h2>"
         "<div class='aviso'><strong>Resultados provisionales.</strong> Todavía no hay datos "
         "suficientes para validar ni seleccionar la línea base; las cifras sirven para revisar "
         "el procedimiento, no para sacar conclusiones.</div>"
@@ -371,12 +419,7 @@ def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md,
            if isinstance(disparadores, dict) and disparadores["sigma"].get("aviso") else "")
         + "</ul>")
 
-    indice = "".join(f"<li><a href='#{a}'>{t}</a></li>" for a, t in [
-        ("datos", "Datos y calidad"), ("modelos", "Modelos y matriz comparativa"),
-        ("seleccion", "Modelo seleccionado"), ("linea-base", "Línea base y CUSUM"),
-        ("enpi", "EnPI diario"), ("disparadores", "Disparadores de revisión"),
-        ("deteccion", "Prueba de detección"), ("versiones", "Versiones de la línea base"),
-        ("limitaciones", "Limitaciones")])
+    cuerpo, indice = _numerar(secciones)
     documento = (
         "<!doctype html><html lang='es'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width, initial-scale=1'>"
@@ -386,7 +429,7 @@ def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md,
         "<code>uv run python -m oe3</code></p>"
         "<div class='aviso'><strong>Resultados provisionales:</strong> pocos días de datos y "
         "sin pliegues de validación suficientes. Ver la sección de limitaciones.</div>"
-        f"<nav><ol>{indice}</ol></nav>" + "".join(secciones) + "</main></body></html>")
+        f"<nav><ol>{indice}</ol></nav>" + cuerpo + "</main></body></html>")
     salida.parent.mkdir(parents=True, exist_ok=True)
     salida.write_text(documento, encoding="utf-8")
     return salida
@@ -396,7 +439,7 @@ def main(lb=None, info=None):
     """Lee los productos del flujo y escribe reports/informe_preanalisis.html."""
     import matplotlib.pyplot as plt
 
-    from oe3 import baseline, deteccion, enpi, figuras, registry, triggers
+    from oe3 import baseline, deteccion, diagnostics, enpi, evaluate, figuras, registry, triggers
     from oe3.clean import leer_eventos
 
     cfg = cargar_config()
@@ -413,6 +456,15 @@ def main(lb=None, info=None):
     rutas["f_deteccion"] = reportes / "figuras" / "f_deteccion.png"
     fig.savefig(rutas["f_deteccion"], dpi=130)
     plt.close(fig)
+    ruta_detalle = reportes / "pliegues_detalle.csv"
+    curva = evaluate.curva_aprendizaje(
+        pd.read_csv(ruta_detalle) if ruta_detalle.exists() else None)
+    fig = figuras.curva_aprendizaje(curva)
+    rutas["h_curva_aprendizaje"] = reportes / "figuras" / "h_curva_aprendizaje.png"
+    fig.savefig(rutas["h_curva_aprendizaje"], dpi=130)
+    plt.close(fig)
+    _, rutas_res, residuos_md = diagnostics.main(lb, info.get("version"))
+    rutas.update(rutas_res)
     salida = generar_informe(
         reportes / "informe_preanalisis.html", cfg=cfg,
         calidad_md=(reportes / "calidad_dataset.md").read_text(encoding="utf-8"),
@@ -420,7 +472,8 @@ def main(lb=None, info=None):
         matriz_md=(reportes / "matriz_modelos.md").read_text(encoding="utf-8"),
         seleccion_md=(reportes / "seleccion_modelo.md").read_text(encoding="utf-8"),
         lb=lb, info=info, enpi=tabla_enpi, figuras=rutas, disparadores=disp, deteccion=det,
-        versiones=registry.leer_registro(registry.rutas(cfg)[0]))
+        versiones=registry.leer_registro(registry.rutas(cfg)[0]), residuos_md=residuos_md,
+        curva=curva)
     print(f"Informe: {salida}")
     return salida
 

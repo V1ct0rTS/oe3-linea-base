@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 
 from oe3.config import cargar_config, ruta_datos
-from oe3.evaluate import MODELOS
+from oe3.evaluate import MODELOS, entrenar_modelo
 
 VARIABLES_RANGO = ("temp_c", "punto_rocio_c")
 FACTOR_MIN, FACTOR_MAX = 0.9, 1.1
@@ -80,7 +80,7 @@ def entrenar(df: pd.DataFrame, cfg: dict, modelo_nombre: str, ini=None, fin=None
     entrenamiento = df[(periodo == "entrenamiento").to_numpy() & df["usar_entrenamiento"]]
     if entrenamiento.empty:
         raise ValueError("No hay horas utilizables en el periodo de entrenamiento de la línea base.")
-    modelo = MODELOS[modelo_nombre](entrenamiento)
+    modelo = entrenar_modelo(MODELOS[modelo_nombre], entrenamiento, cfg)
     residuos = entrenamiento["energia_kwh"] - modelo.predecir(entrenamiento)
     lb_cfg = cfg["linea_base"]
     return {

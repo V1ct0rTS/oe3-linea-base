@@ -21,7 +21,9 @@ from matplotlib.patches import Patch
 from oe3.config import RAIZ, cargar_config, ruta_datos
 from oe3.evaluate import seleccionar_modelo
 
-AZUL, NARANJA = "#2a78d6", "#eb6834"
+AZUL, NARANJA, AGUAMARINA = "#2a78d6", "#eb6834", "#1baf7a"
+# Color fijo por modelo (primeras tres posiciones de la paleta categórica, validadas por pares).
+COLOR_MODELO = {"M0": AZUL, "M1": NARANJA, "M2": AGUAMARINA}
 TINTA, TINTA_2, TINTA_3 = "#0b0b0b", "#52514e", "#8a8984"
 SUPERFICIE, REJILLA = "#fcfcfb", "#e6e5e0"
 GRIS_ENTRENAMIENTO, GRIS_REPORTE, GRIS_VENTANA = "#e3e2dc", "#f1efe6", "#ecebe5"
@@ -202,6 +204,42 @@ def perfil_potencia(lb: pd.DataFrame, horario: dict):
     fig.suptitle("Perfil horario medio de potencia por tipo de día", x=0.01, ha="left",
                  fontsize=12, fontweight="bold", color=TINTA)
     fig.tight_layout()
+    return fig
+
+
+def curva_aprendizaje(curva: pd.DataFrame):
+    """CV(RMSE) fuera de muestra según los días de entrenamiento, una línea por modelo."""
+    marcadores = {"M0": "o", "M1": "s", "M2": "^"}  # forma además del color
+    with plt.rc_context(ESTILO):
+        fig, ax = plt.subplots(figsize=(11, 4.2))
+        if curva.empty:
+            ax.text(0.5, 0.5, "Sin pliegues de validación: no hay curva de aprendizaje todavía",
+                    ha="center", va="center", color=TINTA_2, transform=ax.transAxes)
+        else:
+            finales = []
+            for modelo, d in curva.groupby("modelo"):
+                d = d.sort_values("dias_entrenamiento")
+                ax.plot(d["dias_entrenamiento"], d["cv_rmse"], "-",
+                        marker=marcadores.get(modelo, "o"), ms=7,
+                        color=COLOR_MODELO.get(modelo, TINTA_2), label=modelo)
+                finales.append([d["cv_rmse"].iloc[-1], modelo, d["dias_entrenamiento"].iloc[-1]])
+            # etiquetas directas al final de cada línea, separadas si quedan muy juntas
+            separacion = 0.06 * max(curva["cv_rmse"].max(), 1)
+            finales.sort()
+            for i in range(1, len(finales)):
+                finales[i][0] = max(finales[i][0], finales[i - 1][0] + separacion)
+            for y, modelo, x in finales:
+                ax.annotate(modelo, (x, y), xytext=(10, 0), textcoords="offset points",
+                            va="center", color=TINTA, fontsize=9, annotation_clip=False)
+            ax.set_xticks(sorted(curva["dias_entrenamiento"].unique()))
+            ax.set_ylim(bottom=0)
+            _leyenda_arriba(ax, ax.get_lines(), ncol=len(ax.get_lines()))
+        ax.set_xlabel("Días de entrenamiento del pliegue")
+        ax.set_ylabel("CV(RMSE) fuera de muestra (%)")
+        fig.suptitle("Curva de aprendizaje: CV(RMSE) del día de prueba según los días de "
+                     "entrenamiento", x=0.01, ha="left", fontsize=12, fontweight="bold",
+                     color=TINTA)
+        fig.tight_layout()
     return fig
 
 

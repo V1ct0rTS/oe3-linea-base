@@ -32,6 +32,10 @@ disparadores.horas_min_dia horas utilizables no entran (quedan como "incompleto"
 activa mientras S > h; los días consecutivos en alarma del mismo lado forman un episodio, que
 genera una sola alerta y queda "abierto" hasta que un evento lo explique.
 
+El CUSUM vuelve a 0 desde el día de un evento que explica un episodio (la desviación ya tiene
+causa) y al aceptar una versión nueva de la línea base (su periodo de reporte empieza después de
+su entrenamiento, así que el CUSUM arranca en 0).
+
 Ejecutar ``uv run python -m oe3.triggers``.
 """
 
@@ -53,7 +57,7 @@ EVENTOS_CON_ALERTA = ("factor_estatico", "cambio_operativo")
 EVENTOS_EXPLICATIVOS = ("factor_estatico", "cambio_operativo", "explicacion")
 COLUMNAS_ALERTA = ["fecha", "disparador", "valor", "umbral", "accion", "detalle"]
 COLUMNAS_EPISODIO = ["episodio", "lado", "inicio", "fin", "dias_alarma", "s_max_kwh", "umbral_kwh",
-                     "estado", "explicado_por"]
+                     "estado", "explicado_por", "cusum_a_cero_desde"]
 
 ORIGEN_PLIEGUES = "pliegues de validación (fuera de muestra)"
 ORIGEN_ENTRENAMIENTO = "entrenamiento (dentro de muestra)"
@@ -144,17 +148,21 @@ def parametros_cusum(sigma_info: dict, cfg: dict) -> dict:
 # ------------------------------------------------------------------------------ CUSUM tabular
 
 
-def cusum_tabular(x, k: float, h: float) -> pd.DataFrame:
+def cusum_tabular(x, k: float, h: float, reinicios=None) -> pd.DataFrame:
     """CUSUM tabular de dos lados con objetivo 0.
 
     S⁺ₜ = max(0, S⁺ₜ₋₁ + xₜ − k) y S⁻ₜ = max(0, S⁻ₜ₋₁ − xₜ − k). La alarma superior (consumo
     mayor que el esperado) está activa mientras S⁺ > h, y la inferior mientras S⁻ > h. No se
-    reinicia: un sesgo sostenido da días consecutivos en alarma (un episodio).
+    reinicia por sí solo: un sesgo sostenido da días consecutivos en alarma (un episodio).
+    ``reinicios`` (booleanos, uno por día) pone S⁺ y S⁻ en 0 antes de sumar ese día.
     """
     x = np.asarray(x, dtype=float)
+    reinicios = np.zeros(len(x), bool) if reinicios is None else np.asarray(reinicios, bool)
     sup, inf = np.zeros(len(x)), np.zeros(len(x))
     s_sup = s_inf = 0.0
     for t, v in enumerate(x):
+        if reinicios[t]:
+            s_sup = s_inf = 0.0
         s_sup = max(0.0, s_sup + v - k)
         s_inf = max(0.0, s_inf - v - k)
         sup[t], inf[t] = s_sup, s_inf
@@ -162,9 +170,12 @@ def cusum_tabular(x, k: float, h: float) -> pd.DataFrame:
                          "alarma_inferior": inf > h})
 
 
-def cusum_diario(lb: pd.DataFrame, cfg: dict, sigma_info: dict) -> pd.DataFrame:
+def cusum_diario(lb: pd.DataFrame, cfg: dict, sigma_info: dict, reinicios=()) -> pd.DataFrame:
     """CUSUM diario del periodo de reporte. Los días incompletos (menos de horas_min_dia horas
-    utilizables) se registran con estado "incompleto" y no entran al CUSUM."""
+    utilizables) se registran con estado "incompleto" y no entran al CUSUM.
+
+    ``reinicios``: días operativos desde los que el CUSUM vuelve a 0 (si caen en un día
+    incompleto, el reinicio se aplica en el siguiente día incluido)."""
     par = parametros_cusum(sigma_info, cfg)
     diarias = desviaciones_diarias(lb, cfg["disparadores"]["horas_min_dia"])
     rep = diarias[diarias["periodo"] == "reporte"].copy()
@@ -173,16 +184,51 @@ def cusum_diario(lb: pd.DataFrame, cfg: dict, sigma_info: dict) -> pd.DataFrame:
         rep[col] = np.nan
     for col in ("alarma_superior", "alarma_inferior"):
         rep[col] = False
+    rep["reinicio"] = False
     incl = rep["completo"].to_numpy(bool)
     if incl.any():
-        cs = cusum_tabular(rep.loc[incl, "desviacion_kwh"], par["k"], par["h"])
+        dias_incl = rep.index[incl]
+        marca = np.zeros(len(dias_incl), bool)
+        for d in reinicios:
+            pos = np.searchsorted(np.array(dias_incl, dtype=object), d)  # primer día incluido >= d
+            if pos < len(dias_incl):
+                marca[pos] = True
+        cs = cusum_tabular(rep.loc[incl, "desviacion_kwh"], par["k"], par["h"], marca)
         for col in cs.columns:
             rep.loc[incl, col] = cs[col].to_numpy()
-    return rep[["desviacion_kwh", "horas_utilizables", "estado", "s_superior", "s_inferior",
-                "alarma_superior", "alarma_inferior"]]
+        rep.loc[incl, "reinicio"] = marca
+    return rep[["desviacion_kwh", "horas_utilizables", "estado", "reinicio", "s_superior",
+                "s_inferior", "alarma_superior", "alarma_inferior"]]
 
 
 # --------------------------------------------------------------------------------- episodios
+
+
+def dia_de_evento(ts_utc, cfg):
+    """Día operativo en que ocurre un instante UTC."""
+    local = pd.Timestamp(ts_utc).tz_convert(cfg["sitio"]["zona_horaria"])
+    hh, mm = (int(v) for v in cfg["sitio"]["inicio_dia_operativo"].split(":"))
+    return (local - pd.Timedelta(hours=hh, minutes=mm)).date()
+
+
+def cusum_con_reinicios(lb, eventos, cfg, sigma_info, max_iter=20):
+    """CUSUM diario y episodios, con el CUSUM en 0 desde el día de cada evento que explica un
+    episodio.
+
+    Se itera porque reiniciar el CUSUM cambia los episodios: se calcula el CUSUM, se buscan los
+    episodios explicados, se agregan los días de sus eventos como reinicios y se repite hasta
+    que no aparecen reinicios nuevos. Devuelve (cusum, episodios).
+    """
+    h = parametros_cusum(sigma_info, cfg)["h"]
+    reinicios = set()
+    for _ in range(max_iter):
+        cs = cusum_diario(lb, cfg, sigma_info, sorted(reinicios))
+        ep = episodios(cs, eventos, cfg, h)
+        nuevos = {d for d in ep["cusum_a_cero_desde"].dropna()} - reinicios
+        if not nuevos:
+            break
+        reinicios |= nuevos
+    return cs, ep
 
 
 def _intervalo_dias(inicio, fin, cfg) -> tuple[pd.Timestamp, pd.Timestamp]:
@@ -222,6 +268,8 @@ def episodios(cusum: pd.DataFrame, eventos: pd.DataFrame, cfg: dict, h: float) -
                 "estado": "explicado" if len(cubre) else "abierto",
                 "explicado_por": "; ".join(f"{e.tipo}: {e.descripcion}"
                                            for e in cubre.itertuples()),
+                "cusum_a_cero_desde": (min(dia_de_evento(t, cfg) for t in cubre["inicio_utc"])
+                                       if len(cubre) else None),
             })
             i = j + 1
     ep = pd.DataFrame(filas, columns=[c for c in COLUMNAS_EPISODIO if c != "episodio"])
@@ -281,8 +329,7 @@ def evaluar_todo(lb: pd.DataFrame, eventos: pd.DataFrame, cfg: dict, sigma_info=
     ultimo_dia = rep["dia_operativo"].max()
 
     # 1. Sesgo sostenido: un episodio = una alerta
-    cs = cusum_diario(lb, cfg, sigma_info)
-    ep = episodios(cs, eventos, cfg, par["h"])
+    cs, ep = cusum_con_reinicios(lb, eventos, cfg, sigma_info)
     for e in ep.itertuples():
         signo = "más" if e.lado == "superior" else "menos"
         alertas.append(_alerta(

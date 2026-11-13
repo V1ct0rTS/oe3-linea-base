@@ -1,1 +1,1 @@
-episodio,lado,inicio,fin,dias_alarma,s_max_kwh,umbral_kwh,estado,explicado_por
+episodio,lado,inicio,fin,dias_alarma,s_max_kwh,umbral_kwh,estado,explicado_por,cusum_a_cero_desde

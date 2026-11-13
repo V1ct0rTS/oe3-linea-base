@@ -14,7 +14,8 @@ def cfg():
     c = cfg_base()
     c["validacion"] = {"ventana_inicial_dias": 3, "horizonte_dias": 1}
     c["datos"] = {"inicio": None, "fin": None}
-    c["seleccion"] = {"tolerancia_cvrmse_pp": 2}
+    c["seleccion"] = {"tolerancia_cvrmse_pp": 2, "orden_complejidad": ["M0", "M1", "M2"]}
+    c["proyecto"] = {"semilla": 42}
     c["linea_base"] = {"entrenamiento_inicio": date(2026, 11, 3),
                        "entrenamiento_fin": date(2026, 11, 9), "umbral_sigma": 3}
     return c

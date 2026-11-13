@@ -49,6 +49,7 @@ validacion:
 
 seleccion:
   tolerancia_cvrmse_pp: 2           # el modelo más simple dentro de X puntos del mejor
+  orden_complejidad: [M0, M1, M2]   # de más simple a más complejo (M2 no tiene p comparable)
 
 linea_base:                         # T34, T35
   entrenamiento_inicio: 2026-11-07

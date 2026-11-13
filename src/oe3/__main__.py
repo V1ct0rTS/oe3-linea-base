@@ -7,7 +7,8 @@
 4. EnPI diario: reports/enpi_diario.csv.
 5. Disparadores de revisión: reports/disparadores.csv, episodios.csv y cusum_diario.csv.
 6. Prueba de detección: reports/deteccion.csv y reports/figuras/f_deteccion.png.
-7. Gráficas e informe: reports/figuras/*.png y reports/informe_preanalisis.html.
+7. Gráficas, diagnóstico de residuos (reports/residuos.md), curva de aprendizaje e informe:
+   reports/figuras/*.png y reports/informe_preanalisis.html.
 
 Una versión nueva de la línea base solo entra con
 ``uv run python -m oe3.registry proponer --hasta AAAA-MM-DD --motivo "texto"``.
