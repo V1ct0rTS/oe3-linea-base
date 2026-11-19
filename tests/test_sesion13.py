@@ -118,3 +118,74 @@ def test_m2_usa_dia_semana_en_lugar_de_tipo_dia():
     assert list(m2.estimador.is_categorical_) == [True, True, False]
     c["modelos"]["usar_clima"] = True
     assert models._matriz_m2(df, con_clima=True).shape[1] == 5
+
+
+# ----------------------------------------------------------- descriptor y suficiencia por día
+
+
+def test_descriptor_por_dia_semana_a_mano():
+    from test_exploratorio import cfg as cfg_exploratorio
+    from test_exploratorio import dataset as dataset_exploratorio
+
+    from oe3 import exploratorio
+
+    df = dataset_exploratorio(dias=14)  # 2–15 nov; el lunes 2 es festivo (domingo)
+    # sumar a cada día operativo una energía conocida según su día de la semana
+    extra = {0: 24.0, 1: 0.0, 2: 0.0, 3: 0.0, 4: 0.0, 5: 0.0, 6: 12.0}
+    df["energia_kwh"] = df["energia_kwh"] + df["dia_semana"].map(extra) / 24
+    por_dia, por_tipo = exploratorio.descriptores(df, cfg_exploratorio())
+    t = exploratorio.descriptores_dia_semana(por_dia).set_index("dia_semana")
+    assert t.index.tolist() == list(range(7))
+    assert t.loc[6, "dia"] == "domingo o festivo"
+    # días completos: lunes solo el 9 (el 2 es festivo), domingos 8 y 15 más el festivo 2
+    assert t["dias"].tolist() == [1, 2, 2, 2, 2, 2, 3]
+    base = 12 * 2.0 + 12 * 4.0  # 72 kWh por día sin el extra
+    assert t.loc[0, "energia_kwh"] == pytest.approx(base + 24)
+    assert t.loc[6, "energia_kwh"] == pytest.approx(base + 12)
+    prom_lab = (base + 24 + 8 * base) / 9
+    assert t.loc[0, "promedio_tipo_kwh"] == pytest.approx(prom_lab)
+    assert t.loc[0, "diferencia_kwh"] == pytest.approx(base + 24 - prom_lab)
+    assert t.loc[3, "diferencia_kwh"] == pytest.approx(base - prom_lab)
+    prom_finde = por_tipo.set_index("tipo_dia").loc["finde", "energia_kwh"]
+    assert t.loc[5, "diferencia_kwh"] == pytest.approx(base - prom_finde)
+
+
+def test_descriptor_por_dia_semana_sin_datos_lista_los_siete_dias():
+    from oe3 import exploratorio
+
+    t = exploratorio.descriptores_dia_semana(pd.DataFrame())
+    assert t["dias"].tolist() == [0] * 7 and t["energia_kwh"].isna().all()
+
+
+def test_suficiencia_cuenta_dias_utilizables_por_dia_semana():
+    from test_sesion8 import cfg as cfg_sesion8
+
+    from oe3 import suficiencia
+
+    c = cfg_sesion8()
+    c["datos"] = {"inicio": None, "fin": None}
+    c["linea_base"] = {"entrenamiento_fin": None}
+    df = dataset(dias=14)  # 2–15 nov: lunes 2 festivo
+    df.loc[df["dia_operativo"] == date(2026, 11, 11), "usar_entrenamiento"] = False  # miércoles
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        r = suficiencia.evaluar_suficiencia(df, c)
+    assert r["dias_por_dia_semana"] == {0: 1, 1: 2, 2: 1, 3: 2, 4: 2, 5: 2, 6: 3}
+    md = suficiencia.informe_suficiencia(r)
+    assert "lunes 1, martes 2, miércoles 1" in md and "domingo o festivo 3" in md
+
+
+def test_informe_muestra_el_descriptor_por_dia_semana(tmp_path):
+    from test_exploratorio import cfg as cfg_exploratorio
+    from test_exploratorio import dataset as dataset_exploratorio
+
+    from oe3 import exploratorio, informe
+
+    c = cfg_exploratorio()
+    c["datos"] = {"inicio": None, "fin": None}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        r = exploratorio.ejecutar(dataset_exploratorio(dias=14), c, tmp_path)
+    html = informe._seccion_exploratorio(r)
+    assert "Por día de la semana" in html and "domingo o festivo" in html
+    assert "diferencia_kwh" in html

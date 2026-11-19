@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from oe3.config import RAIZ, cargar_config, ruta_datos
+from oe3.features import NOMBRES_DIA_SEMANA
 
 
 def evaluar_suficiencia(df: pd.DataFrame, cfg: dict, clima_significativo=None) -> dict:
@@ -39,10 +40,14 @@ def evaluar_suficiencia(df: pd.DataFrame, cfg: dict, clima_significativo=None) -
     avisos = []
 
     util_dia = periodo.groupby("dia_operativo").agg(
-        tipo_dia=("tipo_dia", "first"), util=("usar_entrenamiento", "sum"))
+        tipo_dia=("tipo_dia", "first"), util=("usar_entrenamiento", "sum"),
+        **({"dia_semana": ("dia_semana", "first")} if "dia_semana" in periodo else {}))
     dias_ok = util_dia[util_dia["util"] >= hmin]
     dias_por_tipo = dias_ok.groupby("tipo_dia").size().reindex(["laborable", "finde"],
                                                                fill_value=0)
+    # días utilizables por día de la semana (festivo = domingo): datos de cada efecto de M1
+    dias_por_dia_semana = (dias_ok.groupby("dia_semana").size().reindex(range(7), fill_value=0)
+                           if "dia_semana" in dias_ok else None)
     completitud = len(u) / len(periodo) if len(periodo) else np.nan
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -109,7 +114,10 @@ def evaluar_suficiencia(df: pd.DataFrame, cfg: dict, clima_significativo=None) -
             pliegues < cfg["disparadores"]["pliegues_min_sigma"]:
         modelos["M2"] += f"; con solo {pliegues} pliegues, alto riesgo de sobreajuste"
 
-    return {"dias_por_tipo": dias_por_tipo.to_dict(), "dias_utilizables": len(dias_ok),
+    return {"dias_por_tipo": dias_por_tipo.to_dict(),
+            "dias_por_dia_semana": (None if dias_por_dia_semana is None
+                                    else {int(k): int(v) for k, v in dias_por_dia_semana.items()}),
+            "dias_utilizables": len(dias_ok),
             "dias_periodo": int(util_dia.shape[0]), "completitud": completitud,
             "pliegues": pliegues, "franjas_hxt_min": int(hxt.min()),
             "franjas_hxt_bajo_min": int((hxt < obs_min).sum()),
@@ -132,6 +140,9 @@ def informe_suficiencia(r: dict) -> str:
         (f"| días utilizables (≥ {r['horas_min_dia']} horas utilizables) | {r['dias_utilizables']} "
         f"de {r['dias_periodo']}: laborable {r['dias_por_tipo'].get('laborable', 0)}, finde "
         f"{r['dias_por_tipo'].get('finde', 0)} |"),
+        *(["| días utilizables por día de la semana (festivo = domingo) | "
+           + ", ".join(f"{NOMBRES_DIA_SEMANA[d]} {n}" for d, n in r["dias_por_dia_semana"].items())
+           + " |"] if r.get("dias_por_dia_semana") else []),
         f"| completitud (horas utilizables / horas) | {r['completitud']:.1%} |",
         f"| pliegues posibles con la ventana inicial | {r['pliegues']} |",
         (f"| franjas hora × tipo de día con < {r['obs_min']} observaciones | "

@@ -136,14 +136,15 @@ def test_mc_el_clima_fuera_de_la_ventana_no_afecta():
     assert m.predecir(fuera).to_numpy() == pytest.approx(p1.to_numpy())
 
 
-NOMBRES = {models.ajustar_m0: "M0", models.ajustar_m1: "M1", models.ajustar_mc: "MC"}
+NOMBRES = {models.ajustar_m0: "M0", models.ajustar_m1: "M1", models.ajustar_m2: "M2",
+           models.ajustar_mc: "MC"}
 
 
 @pytest.mark.parametrize("ajustar", list(NOMBRES))
 def test_combinaciones_no_vistas_dan_nan_y_se_cuentan(ajustar):
     df = dataset(dias=14, ruido=0.1)
     train = df[df["tipo_dia"] == "laborable"]
-    pred = ajustar(train).predecir(df)
+    pred = evaluate.entrenar_modelo(ajustar, train, cfg()).predecir(df)
     finde = (df["tipo_dia"] == "finde").to_numpy()
     assert pred[finde].isna().all()
     assert pred[~finde].notna().all()

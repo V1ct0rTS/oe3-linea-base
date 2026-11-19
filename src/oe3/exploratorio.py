@@ -59,6 +59,7 @@ def descriptores(df: pd.DataFrame, cfg: dict) -> tuple[pd.DataFrame, pd.DataFram
         pico = float(d["p_max_kw"].max())
         filas.append({
             "dia_operativo": dia, "tipo_dia": d["tipo_dia"].iloc[0],
+            "dia_semana": int(d["dia_semana"].iloc[0]) if "dia_semana" in d else np.nan,
             "horas_utilizables": int(d["usar_entrenamiento"].astype(bool).sum()),
             "energia_kwh": energia, "carga_base_kw": base, "pico_kw": pico,
             "factor_carga": energia / (24 * pico) if pico > 0 else np.nan,
@@ -72,6 +73,38 @@ def descriptores(df: pd.DataFrame, cfg: dict) -> tuple[pd.DataFrame, pd.DataFram
     por_tipo = por_dia.groupby("tipo_dia")[cols].mean()
     por_tipo.insert(0, "dias", por_dia.groupby("tipo_dia").size())
     return por_dia, por_tipo.reset_index()
+
+
+COLUMNAS_DIA_SEMANA = ["dia_semana", "dia", "tipo_dia", "dias", "energia_kwh",
+                       "promedio_tipo_kwh", "diferencia_kwh"]
+
+
+def descriptores_dia_semana(por_dia: pd.DataFrame) -> pd.DataFrame:
+    """Energía diaria por día de la semana (0 = lunes … 6 = domingo o festivo), con los días
+    operativos completos de ``por_dia`` (salida de ``descriptores``).
+
+    Columnas: dia_semana, dia (nombre), tipo_dia, dias (días completos), energia_kwh (energía
+    diaria media), promedio_tipo_kwh (energía diaria media de todos los días completos de su
+    tipo) y diferencia_kwh = energia_kwh − promedio_tipo_kwh. Los siete días aparecen siempre;
+    uno sin días completos queda con dias = 0 y energía vacía. Es la evidencia descriptiva del
+    efecto por día de la semana de M1.
+    """
+    from oe3.features import NOMBRES_DIA_SEMANA
+
+    filas = pd.DataFrame({"dia_semana": range(7)})
+    filas["dia"] = [NOMBRES_DIA_SEMANA[d] for d in range(7)]
+    filas["tipo_dia"] = np.where(filas["dia_semana"] >= 5, "finde", "laborable")
+    if por_dia.empty or "dia_semana" not in por_dia or por_dia["dia_semana"].isna().all():
+        filas["dias"] = 0
+        filas[["energia_kwh", "promedio_tipo_kwh", "diferencia_kwh"]] = np.nan
+        return filas[COLUMNAS_DIA_SEMANA]
+    g = por_dia.groupby("dia_semana")["energia_kwh"]
+    filas["dias"] = filas["dia_semana"].map(g.size()).fillna(0).astype(int)
+    filas["energia_kwh"] = filas["dia_semana"].map(g.mean())
+    filas["promedio_tipo_kwh"] = filas["tipo_dia"].map(
+        por_dia.groupby("tipo_dia")["energia_kwh"].mean())
+    filas["diferencia_kwh"] = filas["energia_kwh"] - filas["promedio_tipo_kwh"]
+    return filas[COLUMNAS_DIA_SEMANA]
 
 
 # -------------------------------------------------------------------------------- T20
@@ -445,6 +478,7 @@ def ejecutar(df: pd.DataFrame, cfg: dict, carpeta_figuras, corr_hr=None) -> dict
     from oe3.evaluate import fin_seleccion, periodo_seleccion
 
     por_dia, por_tipo = descriptores(df, cfg)
+    por_dia_semana = descriptores_dia_semana(por_dia)
     est = estructura_temporal(df)
     # La selección de variables forma parte de la selección del modelo: solo ve los días hasta
     # fin_seleccion (nunca el periodo de reporte de la línea base). Los descriptores y las
@@ -458,7 +492,8 @@ def ejecutar(df: pd.DataFrame, cfg: dict, carpeta_figuras, corr_hr=None) -> dict
     tabla = tabla_variables(sel, por_tipo_sel, r2, vif, efecto, corr_hr, cfg)
     dias = sel["dia_operativo"].nunique()
     fin = fin_seleccion(cfg)
-    return {"por_dia": por_dia, "por_tipo": por_tipo, "estructura": est, "r2_hora_temp": r2,
+    return {"por_dia": por_dia, "por_tipo": por_tipo, "por_dia_semana": por_dia_semana,
+            "estructura": est, "r2_hora_temp": r2,
             "vif": vif, "efecto_clima": efecto, "variables": tabla,
             "variables_md": variables_md(tabla, dias, len(por_dia_sel),
                                          cfg["exploratorio"]["alfa"],

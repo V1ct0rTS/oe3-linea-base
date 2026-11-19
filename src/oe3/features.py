@@ -35,6 +35,8 @@ def es_festivo(dias: pd.Series) -> pd.Series:
 
 
 DOMINGO = 6
+NOMBRES_DIA_SEMANA = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado",
+                      "domingo o festivo"]
 
 
 def dia_semana(dias: pd.Series) -> pd.Series:

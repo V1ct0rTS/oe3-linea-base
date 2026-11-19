@@ -173,11 +173,10 @@ JUSTIFICACIONES = {
                                                    "ISO 50006 y del Anexo de la Circular 088 de "
                                                    "2023 (reports/variables.md, "
                                                    "reports/seleccion_modelo.md).")),
-    "seleccion.regla_clima.modelos_con_clima": (TENTATIVO, ("Desde la sesión 13, M1 no usa "
-                                                "clima y MC está siempre fuera de la selección: "
-                                                "el valor correcto sería [M2], pendiente de "
-                                                "confirmar. Solo actúa con "
-                                                "modelos.usar_clima = true.")),
+    "seleccion.regla_clima.modelos_con_clima": (JUSTIFICADO, ("M2 es el único candidato que "
+                                                "puede usar clima (con modelos.usar_clima = "
+                                                "true); M0 y M1 nunca lo usan y MC está siempre "
+                                                "fuera de la selección (sección 4).")),
     "linea_base.entrenamiento_inicio": (JUSTIFICADO, ("Igual a datos.inicio, primer día completo "
                                         "(reports/calidad_dataset.md).")),
     "linea_base.entrenamiento_fin": (TENTATIVO, ("Periodo de entrenamiento del ensayo, 7–17 "

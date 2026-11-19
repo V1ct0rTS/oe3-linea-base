@@ -338,6 +338,12 @@ def _seccion_exploratorio(r) -> str:
         "media horaria; pico = máximo de la potencia máxima, <strong>subestimado</strong> en los "
         "días con el sensor saturado; factor de carga = energía / (24 × pico).</p>"
         "<p>Promedio por tipo de día:</p>" + tabla(r["por_tipo"], fmt)
+        + ("<p>Por día de la semana (días operativos completos; un festivo cuenta como "
+           "domingo). Diferencia = energía diaria media del día − promedio de su tipo de día; "
+           "es la evidencia descriptiva del efecto por día de la semana de M1:</p>"
+           + tabla(r["por_dia_semana"], {"energia_kwh": "{:.1f}", "promedio_tipo_kwh": "{:.1f}",
+                                         "diferencia_kwh": "{:+.1f}"})
+           if r.get("por_dia_semana") is not None else "")
         + "<p>Por día operativo:</p>" + tabla(por_dia, fmt)
         + "<h3>Estructura temporal</h3>"
         f"<p>ACF a 24 h = {est['acf'][24]:.2f}; la componente diaria de la STL explica el "

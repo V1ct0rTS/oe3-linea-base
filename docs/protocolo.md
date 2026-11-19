@@ -18,7 +18,7 @@ Una hora es utilizable si no tiene evento, no está reconstruida, su cobertura e
 
 Calendario: hora local, tipo de día (laborable; finde = sábado, domingo y festivos de Colombia, evaluado sobre el día operativo), día de la semana del día operativo (un festivo cuenta como domingo) y ventana de los aires (laborable: 20:00–03:00, 12:00–14:00; finde: 20:00–05:00, 12:00–14:00). Clima: temp_c y punto_rocio_c (Open-Meteo, valor de la hora = promedio de h y h+1). La evidencia y la decisión de cada variable están en `reports/variables.md`.
 
-**Regla de inclusión del clima:** un modelo con clima (M1, M2) solo es candidato si temp_c o punto_rocio_c son significativas en la regresión de los residuos de M0 sobre el clima descontado del calendario, con OLS y con errores robustos a la autocorrelación (HAC), α = 0.05, y si no empeora fuera de muestra más de 2 puntos de CV(RMSE) frente al mejor modelo sin clima. No se aplica: la línea base excluye el clima (ver la decisión).
+**Regla de inclusión del clima:** un modelo con clima (M2) solo es candidato si temp_c o punto_rocio_c son significativas en la regresión de los residuos de M0 sobre el clima descontado del calendario, con OLS y con errores robustos a la autocorrelación (HAC), α = 0.05, y si no empeora fuera de muestra más de 2 puntos de CV(RMSE) frente al mejor modelo sin clima. No se aplica: la línea base excluye el clima (ver la decisión).
 
 ### Decisión: la línea base excluye el clima (`modelos.usar_clima = false`)
 
@@ -145,7 +145,7 @@ Estado: **justificado** (hay una justificación escrita, citada), **tentativo** 
 | `seleccion.tolerancia_cvrmse_pp` | 2 | convención del protocolo | Decisión de diseño (parsimonia): un modelo más complejo solo se prefiere si mejora el CV(RMSE) de prueba en más de 2 puntos. |
 | `seleccion.orden_complejidad` | [M0, M1, M2] | justificado | M2 no tiene un número de parámetros comparable; el orden reemplaza a p (reports/seleccion_modelo.md). |
 | `seleccion.regla_clima.exigir_significancia` | True | justificado | Criterio de significancia de ISO 50006 y del Anexo de la Circular 088 de 2023 (reports/variables.md, reports/seleccion_modelo.md). |
-| `seleccion.regla_clima.modelos_con_clima` | [M1, M2] | tentativo | Desde la sesión 13, M1 no usa clima y MC está siempre fuera de la selección: el valor correcto sería [M2], pendiente de confirmar. Solo actúa con modelos.usar_clima = true. |
+| `seleccion.regla_clima.modelos_con_clima` | [M2] | justificado | M2 es el único candidato que puede usar clima (con modelos.usar_clima = true); M0 y M1 nunca lo usan y MC está siempre fuera de la selección (sección 4). |
 | `linea_base.entrenamiento_inicio` | 2026-11-07 | justificado | Igual a datos.inicio, primer día completo (reports/calidad_dataset.md). |
 | `linea_base.entrenamiento_fin` | 2026-11-17 | tentativo | Periodo de entrenamiento del ensayo, 7–17 nov, con dos fines de semana y el festivo del 16 (docs/ensayo_21nov.md); se confirma al congelar el protocolo. |
 | `linea_base.umbral_sigma` | 3 | justificado | Límites de control de 3σ de Shewhart (Montgomery, 2020). Los residuos horarios están autocorrelacionados, así que la banda es una señal de revisión y no una prueba estadística. |

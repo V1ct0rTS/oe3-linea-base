@@ -61,7 +61,7 @@ seleccion:
   orden_complejidad: [M0, M1, M2]   # de más simple a más complejo (M2 no tiene p comparable)
   regla_clima:                      # inclusión de variables climáticas en el modelo seleccionado
     exigir_significancia: true      # temp_c / punto_rocio_c significativas con OLS y con HAC (exploratorio.alfa)
-    modelos_con_clima: [M1, M2]
+    modelos_con_clima: [M2]
     # además, el modelo con clima no puede empeorar fuera de muestra más de tolerancia_cvrmse_pp
     # frente al mejor modelo sin clima
 
