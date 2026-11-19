@@ -10,7 +10,7 @@ Construir y mantener una línea base dinámica del consumo eléctrico y calcular
 
 ## 2. Datos y depuración
 
-Datos guardados en UTC; conversión a America/Bogota en un solo lugar. Día operativo desde las 06:00. Periodo de análisis: 2026-11-07 a 2026-11-21; resolución 1h. Los crudos no se modifican y se registran con su sha256 en `data/raw/MANIFEST.csv`. Las reglas de depuración, su orden, su justificación y sus parámetros están en `docs/procedimiento_depuracion.md`; las columnas, en `docs/diccionario_datos.md`.
+Datos guardados en UTC; conversión a America/Bogota en un solo lugar. Día operativo desde las 06:00. Periodo de análisis: 2026-11-07 a 2026-11-19; resolución 1h. Los crudos no se modifican y se registran con su sha256 en `data/raw/MANIFEST.csv`. Las reglas de depuración, su orden, su justificación y sus parámetros están en `docs/procedimiento_depuracion.md`; las columnas, en `docs/diccionario_datos.md`.
 
 Una hora es utilizable si no tiene evento, no está reconstruida, su cobertura es ≥ 0.9 y su fracción de lecturas saturadas es ≤ 1.0; los atípicos son informativos. Un día es válido con ≥ 20 horas utilizables.
 
@@ -26,9 +26,11 @@ temp_c y punto_rocio_c no entran a la línea base: los candidatos son M0 y M2 so
 
 **Evidencia:**
 
-- Pre-análisis del 13 nov de 2026 (8 días operativos; `reports/variables.md` de esa fecha): la hora explica el 62 % de la varianza de la temperatura (R² de temp_c sobre las indicadoras de hora = 0,62), así que su efecto se confunde con el perfil horario. En los residuos de M0, temp_c da +0,26 kWh/°C con IC95 de OLS de −0,02 a +0,55 (p OLS = 0,067; p HAC = 0,002; n = 61 horas de la ventana): no es significativa con OLS, y la regla exige ambas. punto_rocio_c: p OLS = 0,482.
-- Verificación con la exportación del 19 nov (sesión 11, prueba del flujo, entrenamiento del 7 al 17 nov, 6 pliegues): temp_c +0,20 kWh/°C, IC95 de −0,20 a +0,59, p OLS = 0,328, p HAC = 0,417 (n = 103); punto_rocio_c p OLS = 0,062, p HAC = 0,036; R² de la hora sobre la temperatura = 0,63.
-- M1 (con clima) no supera a M0 fuera de muestra: CV(RMSE) medio de prueba 22,14 % frente a 21,22 % de M0 (NMBE 2,89 % frente a 1,21 %), en la misma verificación del 19 nov.
+- **Periodo 7–17 nov de 2026** (11 días operativos, exportación del 19 nov, 6 pliegues de validación; `reports/variables.md` y `reports/matriz_modelos.md`): en los residuos de M0, temp_c da +0,20 kWh/°C con IC95 de OLS de −0,20 a +0,59 (p OLS = 0,328; p HAC = 0,417; n = 103 horas de la ventana); la hora explica el 63 % de la varianza de la temperatura (R² = 0,63), así que su efecto se confunde con el perfil horario.
+- punto_rocio_c, en el mismo periodo: +0,32 kWh/°C, p OLS = 0,062 y p HAC = 0,036. Es significativa con HAC pero no con OLS, así que **no cumple la regla, que exige ambas**.
+- M1 (con clima) no supera a M0 fuera de muestra: CV(RMSE) medio de prueba 22,14 % frente a 21,22 % de M0 (NMBE 2,89 % frente a 1,21 %), con los mismos 6 pliegues (evaluación con `modelos.usar_clima = true` sobre el mismo dataset; la matriz del flujo ya no incluye a M1).
+- **El punto de rocío quedó cerca del umbral** (p OLS = 0,062 frente a α = 0,05): la decisión debe revisarse si se amplía el periodo de datos; el flujo avisa en `reports/variables.md` y en la selección del modelo si el clima resulta significativo.
+- Antecedente, pre-análisis del 13 nov de 2026 (8 días operativos): temp_c +0,26 kWh/°C, IC95 de OLS de −0,02 a +0,55, p OLS = 0,067, p HAC = 0,002 (n = 61); punto_rocio_c p OLS = 0,482; R² de la hora sobre la temperatura = 0,62.
 
 **Criterio aplicado:** ISO 50006 y el Anexo de la Circular 088 de 2023 piden incluir en la línea base solo las variables relevantes con significancia estadística: las variables que no son significativas se excluyen. Con α = 0.05, ninguna variable climática es significativa con OLS y con HAC a la vez, y el modelo con clima no mejora la predicción fuera de muestra.
 
@@ -48,7 +50,7 @@ Una combinación hora × tipo de día no vista en el entrenamiento queda sin pre
 
 ## 5. Validación y suficiencia
 
-Validación por origen móvil (origen_movil) por día operativo: entrenamiento con todos los días anteriores (al menos 5), prueba con los 1 días siguientes; solo horas utilizables. **La validación, la suficiencia, la regla del clima, la selección del modelo y la σ del CUSUM usan solo los días hasta 2026-11-11** (el menor entre `datos.fin` y `linea_base.entrenamiento_fin`): los días del periodo de reporte no intervienen. Suficiencia (`reports/suficiencia.md`): días utilizables por tipo, completitud, pliegues posibles, cobertura del rango de temperatura y franjas con al menos 4 observaciones (para pasar de hora × tipo de día a hora de la semana). Sin pliegues, solo M0 es defendible.
+Validación por origen móvil (origen_movil) por día operativo: entrenamiento con todos los días anteriores (al menos 5), prueba con los 1 días siguientes; solo horas utilizables. **La validación, la suficiencia, la regla del clima, la selección del modelo y la σ del CUSUM usan solo los días hasta 2026-11-17** (el menor entre `datos.fin` y `linea_base.entrenamiento_fin`): los días del periodo de reporte no intervienen. Suficiencia (`reports/suficiencia.md`): días utilizables por tipo, completitud, pliegues posibles, cobertura del rango de temperatura y franjas con al menos 4 observaciones (para pasar de hora × tipo de día a hora de la semana). Sin pliegues, solo M0 es defendible.
 
 ## 6. Métricas y convenciones
 
@@ -62,7 +64,7 @@ Entre los modelos con pliegues válidos (y que cumplen la regla del clima), el m
 
 ## 8. Línea base, CUSUM, episodios y EnPI
 
-- **Periodos:** la primera versión entrena con los días 2026-11-07 a 2026-11-11; el reporte empieza el día operativo siguiente; los días anteriores son "previo".
+- **Periodos:** la primera versión entrena con los días 2026-11-07 a 2026-11-17; el reporte empieza el día operativo siguiente; los días anteriores son "previo".
 - **Banda:** |desviación horaria| > 3 × desviación estándar de los residuos de entrenamiento.
 - **CUSUM diario:** tabular de dos lados sobre la desviación diaria de las horas utilizables, solo días con ≥ 20 horas; k = 0.5 σ, h = 5 σ, con σ de las desviaciones diarias fuera de muestra de los pliegues si hay ≥ 5 pliegues (si no, del entrenamiento, subestimada, y el informe lo avisa).
 - **Episodios:** días consecutivos en alarma del mismo lado; una alerta por episodio; abierto hasta que un evento factor_estatico, cambio_operativo o explicacion de `eventos.csv` cubra sus fechas. El CUSUM vuelve a 0 desde ese evento o al aceptar una versión nueva.
@@ -117,7 +119,7 @@ Estado: **justificado** (hay una justificación escrita, citada), **tentativo** 
 | `datos.procesados` | data/processed | justificado | Estructura del repositorio (README.md). |
 | `datos.externos` | data/external | justificado | Estructura del repositorio (README.md). |
 | `datos.inicio` | 2026-11-07 | justificado | Primer día operativo completo: el 6 nov tiene 12 horas (reports/calidad_dataset.md). |
-| `datos.fin` | 2026-11-21 | justificado | Corte del pre-análisis (T42): fecha del ensayo (docs/ensayo_21nov.md). |
+| `datos.fin` | 2026-11-19 | justificado | Corte del pre-análisis (T42): última exportación registrada (19 nov); en el ensayo pasa al 21 nov (docs/ensayo_21nov.md). |
 | `datos.resolucion` | 1h | justificado | Rejilla horaria (docs/procedimiento_depuracion.md, regla 7). |
 | `horario.laborable.noche` | [20:00, 03:00] | tentativo | Horario establecido de los aires (T06); la hora de apagado está por confirmar (config.yaml). Los atípicos a las 03:00 sugieren variación en el apagado (reports/calidad_dataset.md). |
 | `horario.laborable.mediodia` | [12:00, 14:00] | tentativo | Horario establecido (T06), por confirmar (config.yaml). |
@@ -143,7 +145,7 @@ Estado: **justificado** (hay una justificación escrita, citada), **tentativo** 
 | `seleccion.regla_clima.exigir_significancia` | True | justificado | Criterio de significancia de ISO 50006 y del Anexo de la Circular 088 de 2023 (reports/variables.md, reports/seleccion_modelo.md). |
 | `seleccion.regla_clima.modelos_con_clima` | [M1, M2] | justificado | M1 y M2 usan temp_c y punto_rocio_c (reports/seleccion_modelo.md). |
 | `linea_base.entrenamiento_inicio` | 2026-11-07 | justificado | Igual a datos.inicio, primer día completo (reports/calidad_dataset.md). |
-| `linea_base.entrenamiento_fin` | 2026-11-11 | tentativo | Fijado para tener un periodo de reporte; se ajusta en el ensayo (docs/ensayo_21nov.md). |
+| `linea_base.entrenamiento_fin` | 2026-11-17 | tentativo | Periodo de entrenamiento del ensayo, 7–17 nov, con dos fines de semana y el festivo del 16 (docs/ensayo_21nov.md); se confirma al congelar el protocolo. |
 | `linea_base.umbral_sigma` | 3 | justificado | Límites de control de 3σ de Shewhart (Montgomery, 2020). Los residuos horarios están autocorrelacionados, así que la banda es una señal de revisión y no una prueba estadística. |
 | `disparadores.cusum_k_sigma` | 0.5 | justificado | CUSUM tabular con k = 0,5σ, recomendado para detectar un cambio de 1σ (Montgomery, 2020). Se aplica a la desviación diaria para reducir la autocorrelación; la prueba de detección (reports/deteccion.csv) verifica su desempeño con los residuos reales. |
 | `disparadores.cusum_h_sigma` | 5 | justificado | h = 5σ con k = 0,5σ: ARL₀ ≈ 465 observaciones sin cambio y ≈ 10 para un cambio de 1σ, con observaciones independientes (Montgomery, 2020). |

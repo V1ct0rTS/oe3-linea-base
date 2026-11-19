@@ -1,0 +1,3 @@
+id,fecha_creacion,modelo,formula,p,entrenamiento_inicio,entrenamiento_fin,sha256_dataset,horas_entrenamiento,cv_rmse_muestra,nmbe_muestra,r2_muestra,cv_rmse_fuera,nmbe_fuera,fuera_origen,sigma_kwh,sigma_origen,estado,motivo
+v1,2026-11-13T16:04:13,M0,"promedio de energia_kwh por (hora local, tipo_dia)",48.0000,2026-11-07,2026-11-11,4885c0c421f27af003b0fe1baa30a797d336941bf9472490eb5c02ee37eb5c6a,115.0000,17.8166,0.0000,0.9086,,,sin pliegues de validación,9.7961,entrenamiento (dentro de muestra),vigente,primera versión (periodo de config.yaml)
+reinicio,2026-11-19T14:10:31,,,,,,,,,,,,,,,,archivada,reinicio del registro: Periodo del ensayo (7–17 nov) para respaldar la decisión sin clima

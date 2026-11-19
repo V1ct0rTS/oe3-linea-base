@@ -47,19 +47,25 @@ REFERENCIAS = [
 # fijo con su evidencia y fuente; la evidencia se sigue recalculando en reports/variables.md.
 DECISION_CLIMA = {
     "evidencia": [
-        ("Pre-análisis del 13 nov de 2026 (8 días operativos; `reports/variables.md` de esa "
-         "fecha): la hora explica el 62 % de la varianza de la temperatura (R² de temp_c sobre "
-         "las indicadoras de hora = 0,62), así que su efecto se confunde con el perfil horario. "
-         "En los residuos de M0, temp_c da +0,26 kWh/°C con IC95 de OLS de −0,02 a +0,55 "
-         "(p OLS = 0,067; p HAC = 0,002; n = 61 horas de la ventana): no es significativa con "
-         "OLS, y la regla exige ambas. punto_rocio_c: p OLS = 0,482."),
-        ("Verificación con la exportación del 19 nov (sesión 11, prueba del flujo, entrenamiento "
-         "del 7 al 17 nov, 6 pliegues): temp_c +0,20 kWh/°C, IC95 de −0,20 a +0,59, p OLS = "
-         "0,328, p HAC = 0,417 (n = 103); punto_rocio_c p OLS = 0,062, p HAC = 0,036; R² de "
-         "la hora sobre la temperatura = 0,63."),
+        ("**Periodo 7–17 nov de 2026** (11 días operativos, exportación del 19 nov, 6 pliegues de "
+         "validación; `reports/variables.md` y `reports/matriz_modelos.md`): en los residuos de "
+         "M0, temp_c da +0,20 kWh/°C con IC95 de OLS de −0,20 a +0,59 (p OLS = 0,328; p HAC = "
+         "0,417; n = 103 horas de la ventana); la hora explica el 63 % de la varianza de la "
+         "temperatura (R² = 0,63), así que su efecto se confunde con el perfil horario."),
+        ("punto_rocio_c, en el mismo periodo: +0,32 kWh/°C, p OLS = 0,062 y p HAC = 0,036. Es "
+         "significativa con HAC pero no con OLS, así que **no cumple la regla, que exige "
+         "ambas**."),
         ("M1 (con clima) no supera a M0 fuera de muestra: CV(RMSE) medio de prueba 22,14 % "
-         "frente a 21,22 % de M0 (NMBE 2,89 % frente a 1,21 %), en la misma verificación del "
-         "19 nov."),
+         "frente a 21,22 % de M0 (NMBE 2,89 % frente a 1,21 %), con los mismos 6 pliegues "
+         "(evaluación con `modelos.usar_clima = true` sobre el mismo dataset; la matriz del "
+         "flujo ya no incluye a M1)."),
+        ("**El punto de rocío quedó cerca del umbral** (p OLS = 0,062 frente a α = 0,05): la "
+         "decisión debe revisarse si se amplía el periodo de datos; el flujo avisa en "
+         "`reports/variables.md` y en la selección del modelo si el clima resulta "
+         "significativo."),
+        ("Antecedente, pre-análisis del 13 nov de 2026 (8 días operativos): temp_c +0,26 kWh/°C, "
+         "IC95 de OLS de −0,02 a +0,55, p OLS = 0,067, p HAC = 0,002 (n = 61); punto_rocio_c "
+         "p OLS = 0,482; R² de la hora sobre la temperatura = 0,62."),
     ],
     "criterio": ("ISO 50006 y el Anexo de la Circular 088 de 2023 piden incluir en la línea base "
                  "solo las variables relevantes con significancia estadística: las variables "
@@ -125,8 +131,8 @@ JUSTIFICACIONES = {
     "datos.externos": (JUSTIFICADO, "Estructura del repositorio (README.md)."),
     "datos.inicio": (JUSTIFICADO, ("Primer día operativo completo: el 6 nov tiene 12 horas "
                      "(reports/calidad_dataset.md).")),
-    "datos.fin": (JUSTIFICADO, ("Corte del pre-análisis (T42): fecha del ensayo "
-                  "(docs/ensayo_21nov.md).")),
+    "datos.fin": (JUSTIFICADO, ("Corte del pre-análisis (T42): última exportación registrada "
+                  "(19 nov); en el ensayo pasa al 21 nov (docs/ensayo_21nov.md).")),
     "datos.resolucion": (JUSTIFICADO, "Rejilla horaria (docs/procedimiento_depuracion.md, regla 7)."),
     "horario.laborable.noche": (TENTATIVO, ("Horario establecido de los aires (T06); la hora de "
                                 "apagado está por confirmar (config.yaml). Los atípicos a las 03:00 "
@@ -170,8 +176,10 @@ JUSTIFICACIONES = {
                                                 "punto_rocio_c (reports/seleccion_modelo.md).")),
     "linea_base.entrenamiento_inicio": (JUSTIFICADO, ("Igual a datos.inicio, primer día completo "
                                         "(reports/calidad_dataset.md).")),
-    "linea_base.entrenamiento_fin": (TENTATIVO, ("Fijado para tener un periodo de reporte; se "
-                                     "ajusta en el ensayo (docs/ensayo_21nov.md).")),
+    "linea_base.entrenamiento_fin": (TENTATIVO, ("Periodo de entrenamiento del ensayo, 7–17 "
+                                     "nov, con dos fines de semana y el festivo del 16 "
+                                     "(docs/ensayo_21nov.md); se confirma al congelar el "
+                                     "protocolo.")),
     "linea_base.umbral_sigma": (JUSTIFICADO, ("Límites de control de 3σ de Shewhart (Montgomery, "
                                 "2020). Los residuos horarios están autocorrelacionados, así que la "
                                 "banda es una señal de revisión y no una prueba estadística.")),

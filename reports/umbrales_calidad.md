@@ -8,17 +8,17 @@ Horas que se excluirían del entrenamiento con cada umbral, entre las horas sin 
 
 | umbral | horas excluidas | % | horas usables |
 |---:|---:|---:|---:|
-| 0.50 | 0 | 0.0 | 150 |
-| 0.55 | 0 | 0.0 | 150 |
-| 0.60 | 0 | 0.0 | 150 |
-| 0.65 | 0 | 0.0 | 150 |
-| 0.70 | 0 | 0.0 | 150 |
-| 0.75 | 0 | 0.0 | 150 |
-| 0.80 | 0 | 0.0 | 150 |
-| 0.85 | 0 | 0.0 | 150 |
-| 0.90 | 0 | 0.0 | 150 |
-| 0.95 | 0 | 0.0 | 150 |
-| 1.00 | 6 | 4.0 | 144 |
+| 0.50 | 0 | 0.0 | 294 |
+| 0.55 | 0 | 0.0 | 294 |
+| 0.60 | 0 | 0.0 | 294 |
+| 0.65 | 0 | 0.0 | 294 |
+| 0.70 | 0 | 0.0 | 294 |
+| 0.75 | 0 | 0.0 | 294 |
+| 0.80 | 0 | 0.0 | 294 |
+| 0.85 | 2 | 0.7 | 292 |
+| 0.90 | 2 | 0.7 | 292 |
+| 0.95 | 3 | 1.0 | 291 |
+| 1.00 | 10 | 3.4 | 284 |
 
 ## Energía del contador frente a la integral de la potencia
 
@@ -26,15 +26,15 @@ Diferencia relativa (contador − integral) / contador, por tramo de cobertura. 
 
 | tramo de cobertura | horas | mediana bruta (%) | mediana escalada (%) | p90 de |escalada| (%) |
 |---|---:|---:|---:|---:|
-| [0.00, 0.50) | 1 | 6.07 | -318.69 | 318.69 |
-| [0.50, 0.80) | 4 | 32.05 | -0.87 | 45.43 |
-| [0.80, 0.90) | 2 | 7.07 | -4.46 | 8.33 |
-| [0.90, 0.95) | 1 | 6.99 | 0.44 | 0.44 |
-| [0.95, 0.99) | 1 | 1.63 | -3.48 | 3.48 |
-| [0.99, 1.00] | 151 | 0.15 | 0.15 | 0.22 |
+| [0.00, 0.50) | 1 | 6.07 | -318.51 | 318.51 |
+| [0.50, 0.80) | 5 | 40.79 | -2.61 | 39.80 |
+| [0.80, 0.90) | 5 | 18.13 | 0.31 | 8.92 |
+| [0.90, 0.95) | 2 | 5.30 | -1.52 | 3.18 |
+| [0.95, 0.99) | 2 | 2.68 | -1.78 | 3.14 |
+| [0.99, 1.00] | 291 | 0.14 | 0.14 | 0.20 |
 
 ## Justificación
 
-**cobertura_min_hora = 0.9.** Con este umbral se excluyen 0 horas (0.0 % de las elegibles). Todas las horas con cobertura < 0.9 (7 horas) ya tienen un evento o están reconstruidas, así que hoy el umbral no excluye horas adicionales: actúa como red de seguridad para cortes cortos que no lleguen a un evento ni a una frontera de hora. En las horas con cobertura ≥ 0,90 la mediana de la diferencia escalada entre el contador y la integral es 0.15 % (153 horas), frente a -4.46 % por debajo (7 horas). La energía de la hora sale del contador (no de la integral), así que una cobertura baja no la sesga directamente; lo que se pierde es la información de potencia y la certeza de que no hubo un evento dentro de la hora. 0,9 deja fuera las horas con más de 6 minutos sin lecturas sin perder casi horas útiles.
+**cobertura_min_hora = 0.9.** Con este umbral se excluyen 2 horas (0.7 % de las elegibles). En las horas con cobertura ≥ 0,90 la mediana de la diferencia escalada entre el contador y la integral es -1.52 % (295 horas), frente a -2.61 % por debajo (11 horas). La energía de la hora sale del contador (no de la integral), así que una cobertura baja no la sesga directamente; lo que se pierde es la información de potencia y la certeza de que no hubo un evento dentro de la hora. 0,9 deja fuera las horas con más de 6 minutos sin lecturas sin perder casi horas útiles.
 
-**disparadores.horas_min_dia = 20** (83% del día). La desviación diaria del CUSUM suma las horas utilizables del día: un día con pocas horas suma menos y parece un día con menor desviación. Con 20 horas falta como máximo un sexto del día. En los datos, 6 de 6 días completos cumplen el umbral (horas utilizables por día: 2026-11-07: 24, 2026-11-08: 24, 2026-11-09: 21, 2026-11-10: 24, 2026-11-11: 22, 2026-11-12: 20).
+**disparadores.horas_min_dia = 20** (83% del día). La desviación diaria del CUSUM suma las horas utilizables del día: un día con pocas horas suma menos y parece un día con menor desviación. Con 20 horas falta como máximo un sexto del día. En los datos, 12 de 12 días completos cumplen el umbral (horas utilizables por día: 2026-11-07: 24, 2026-11-08: 24, 2026-11-09: 21, 2026-11-10: 24, 2026-11-11: 22, 2026-11-12: 20, 2026-11-13: 23, 2026-11-14: 22, 2026-11-15: 24, 2026-11-16: 24, 2026-11-17: 22, 2026-11-18: 24).

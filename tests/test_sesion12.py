@@ -205,11 +205,13 @@ def test_formula_y_aviso_del_registro():
 def test_protocolo_documenta_la_decision_solo_sin_clima():
     md = protocolo.generar(cargar_config())
     decision = md[md.index("### Decisión: la línea base excluye el clima"):md.index("## 4.")]
-    for texto in ("0,62", "+0,26 kWh/°C", "−0,02 a +0,55", "p OLS = 0,067",
-                  "M1 (con clima) no supera a M0 fuera de muestra", "ISO 50006",
-                  "Circular 088 de 2023", "se excluyen", "noviembre y diciembre de 2026",
-                  "sesgo en el CUSUM"):
+    for texto in ("p OLS = 0,328", "p OLS = 0,062 y p HAC = 0,036", "no cumple la regla",
+                  "22,14 %", "21,22 %", "6 pliegues", "cerca del umbral", "revisarse",
+                  "Antecedente", "p OLS = 0,067", "ISO 50006", "Circular 088 de 2023",
+                  "se excluyen", "noviembre y diciembre de 2026", "sesgo en el CUSUM"):
         assert texto in decision, texto
+    # la evidencia principal (7–17 nov) va antes que el antecedente del 13 nov
+    assert decision.index("p OLS = 0,328") < decision.index("Antecedente")
     assert "| fuera de rango del clima | desactivado" in md
     filas = {f["clave"]: f for f in protocolo.tabla_parametros(cargar_config())}
     assert filas["modelos.usar_clima"]["estado"] == protocolo.JUSTIFICADO

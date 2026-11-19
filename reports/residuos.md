@@ -4,4 +4,6 @@ Generado por `uv run python -m oe3.diagnostics`. Residuos = observado − predic
 
 | modelo | residuos | n | media (kWh) | desv. (kWh) | rho1 | DW | p Ljung-Box | n efectivo |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
-| v1 (vigente) | dentro de la muestra (entrenamiento) | 115 | 0.00 | 1.27 | 0.09 | 1.82 | 0.000 | 96 |
+| M0 | fuera de muestra (pliegues) | 135 | 0.12 | 2.03 | 0.46 | 0.97 | 0.000 | 50 |
+| M2 | fuera de muestra (pliegues) | 135 | 0.18 | 2.82 | 0.67 | 0.64 | 0.000 | 27 |
+| v1 (vigente) | dentro de la muestra (entrenamiento) | 250 | -0.00 | 1.53 | 0.36 | 1.24 | 0.000 | 119 |

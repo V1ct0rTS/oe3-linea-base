@@ -19,7 +19,7 @@ datos:
   procesados: data/processed
   externos: data/external           # clima
   inicio: 2026-11-07
-  fin: 2026-11-21                   # corte del pre-análisis (T42)
+  fin: 2026-11-19                   # corte del pre-análisis (T42); ensayo: 2026-11-21
   resolucion: 1h
 
 horario:                            # horario establecido de los aires (T06)
@@ -67,7 +67,7 @@ seleccion:
 
 linea_base:                         # T34, T35
   entrenamiento_inicio: 2026-11-07
-  entrenamiento_fin: 2026-11-11     # tentativo; el periodo de reporte empieza después
+  entrenamiento_fin: 2026-11-17     # periodo del ensayo; el reporte empieza el 18 nov
   umbral_sigma: 3
 
 disparadores:                       # T37; valores tentativos, se justifican en el protocolo
