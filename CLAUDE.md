@@ -17,8 +17,11 @@ energética exhaustiva del sitio.
 - El PZEM-004T se satura por encima de 100 A (picos del mediodía laborable).
 - SHELLY-001 (Shelly Pro 3EM) mide los mismos conductores: su canal C es válido; su canal B mide
   ≈ +7,8 % y no se usa como fuente. Se compara por conductor: PZEM A = Shelly B, PZEM C = Shelly C.
-- Exportaciones de Grafana: UTF-16, separadas por tabulaciones, `measured_at` en ms UTC, datos del
-  equipo en JSON en `extra_values`; meter_id 1 = ARMSTRONG-001, meter_id 2 = SHELLY-001.
+- Exportaciones de Grafana: el formato varía entre exportaciones y el lector
+  (`extract.leer_exportacion_grafana`) lo detecta: UTF-16 con tabulaciones o UTF-8 con comas;
+  `measured_at` en milisegundos UTC o como texto en hora local (`America/Bogota`), como en la
+  exportación del 19 nov. Datos del equipo en JSON en `extra_values`; meter_id 1 = ARMSTRONG-001,
+  meter_id 2 = SHELLY-001.
 - Uso significativo: aires acondicionados convencionales de 24 000 BTU/h a 220 V; cinco de habitaciones
   con horario establecido (ver `config.yaml`) y uno de gimnasio de uso esporádico.
 
