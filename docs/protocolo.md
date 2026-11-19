@@ -18,15 +18,31 @@ Una hora es utilizable si no tiene evento, no está reconstruida, su cobertura e
 
 Calendario: hora local, tipo de día (laborable; finde = sábado, domingo y festivos de Colombia, evaluado sobre el día operativo) y ventana de los aires (laborable: 20:00–03:00, 12:00–14:00; finde: 20:00–05:00, 12:00–14:00). Clima: temp_c y punto_rocio_c (Open-Meteo, valor de la hora = promedio de h y h+1). La evidencia y la decisión de cada variable están en `reports/variables.md`.
 
-**Regla de inclusión del clima:** un modelo con clima (M1, M2) solo es candidato si temp_c o punto_rocio_c son significativas en la regresión de los residuos de M0 sobre el clima descontado del calendario, con OLS y con errores robustos a la autocorrelación (HAC), α = 0.05, y si no empeora fuera de muestra más de 2 puntos de CV(RMSE) frente al mejor modelo sin clima.
+**Regla de inclusión del clima:** un modelo con clima (M1, M2) solo es candidato si temp_c o punto_rocio_c son significativas en la regresión de los residuos de M0 sobre el clima descontado del calendario, con OLS y con errores robustos a la autocorrelación (HAC), α = 0.05, y si no empeora fuera de muestra más de 2 puntos de CV(RMSE) frente al mejor modelo sin clima. No se aplica: la línea base excluye el clima (ver la decisión).
+
+### Decisión: la línea base excluye el clima (`modelos.usar_clima = false`)
+
+temp_c y punto_rocio_c no entran a la línea base: los candidatos son M0 y M2 solo con calendario y horario (hora, tipo_dia, ventana_aires) y M1 queda fuera de la selección. El código del clima se conserva: el análisis exploratorio sigue calculando su identificabilidad y su significancia como evidencia de esta decisión (`reports/variables.md`), y la decisión se revierte con `modelos.usar_clima: true`.
+
+**Evidencia:**
+
+- Pre-análisis del 13 nov de 2026 (8 días operativos; `reports/variables.md` de esa fecha): la hora explica el 62 % de la varianza de la temperatura (R² de temp_c sobre las indicadoras de hora = 0,62), así que su efecto se confunde con el perfil horario. En los residuos de M0, temp_c da +0,26 kWh/°C con IC95 de OLS de −0,02 a +0,55 (p OLS = 0,067; p HAC = 0,002; n = 61 horas de la ventana): no es significativa con OLS, y la regla exige ambas. punto_rocio_c: p OLS = 0,482.
+- Verificación con la exportación del 19 nov (sesión 11, prueba del flujo, entrenamiento del 7 al 17 nov, 6 pliegues): temp_c +0,20 kWh/°C, IC95 de −0,20 a +0,59, p OLS = 0,328, p HAC = 0,417 (n = 103); punto_rocio_c p OLS = 0,062, p HAC = 0,036; R² de la hora sobre la temperatura = 0,63.
+- M1 (con clima) no supera a M0 fuera de muestra: CV(RMSE) medio de prueba 22,14 % frente a 21,22 % de M0 (NMBE 2,89 % frente a 1,21 %), en la misma verificación del 19 nov.
+
+**Criterio aplicado:** ISO 50006 y el Anexo de la Circular 088 de 2023 piden incluir en la línea base solo las variables relevantes con significancia estadística: las variables que no son significativas se excluyen. Con α = 0.05, ninguna variable climática es significativa con OLS y con HAC a la vez, y el modelo con clima no mejora la predicción fuera de muestra.
+
+**Consecuencias:** sin control del rango de aplicabilidad del clima (`fuera_de_rango`) ni disparador «fuera de rango del clima»; el flujo no necesita una descarga de clima nueva (si falta, solo la evidencia exploratoria queda incompleta).
+
+**Limitación:** La línea base vale para las condiciones climáticas de noviembre y diciembre de 2026, las del periodo de datos. Un cambio climático sostenido (por ejemplo, de temporada) no se modela: aparecería como un sesgo en el CUSUM y se investigaría como cualquier episodio; si se confirma, es un motivo de actualización con clima (modelos.usar_clima = true).
 
 ## 4. Modelos candidatos y entradas permitidas
 
-Solo entradas exógenas (calendario, horario establecido y clima): **nada de rezagos del consumo ni variables eléctricas del mismo medidor**.
+Solo entradas exógenas (calendario, horario establecido; el clima está excluido): **nada de rezagos del consumo ni variables eléctricas del mismo medidor**.
 
 - **M0:** promedio de la energía horaria por hora × tipo de día.
-- **M1:** OLS con hora × tipo de día y temp_c y punto_rocio_c solo dentro de la ventana de los aires.
-- **M2:** gradient boosting (HistGradientBoostingRegressor) con las mismas entradas que M1; hiperparámetros elegidos en una rejilla pequeña validando con el último día del entrenamiento de cada pliegue, nunca con el día de prueba; semilla 42.
+- **M1:** OLS con hora × tipo de día y temp_c y punto_rocio_c solo dentro de la ventana de los aires. **No es candidato** (`modelos.usar_clima = false`).
+- **M2:** gradient boosting (HistGradientBoostingRegressor) con hora, tipo_dia y ventana_aires, sin clima; hiperparámetros elegidos en una rejilla pequeña validando con el último día del entrenamiento de cada pliegue, nunca con el día de prueba; semilla 42.
 
 Una combinación hora × tipo de día no vista en el entrenamiento queda sin predicción (no se rellena) y se cuenta.
 
@@ -58,7 +74,7 @@ Entre los modelos con pliegues válidos (y que cumplen la regla del clima), el m
 |---|---|---|
 | sesgo sostenido | episodio del CUSUM | investigar causa |
 | pérdida de ajuste | CV(RMSE) > 30 % o |NMBE| > 10 % en los últimos 7 días | revisar datos |
-| fuera de rango del clima | > 20% de horas del reporte fuera del 90–110 % del rango de entrenamiento | actualización |
+| fuera de rango del clima | desactivado: la línea base no usa clima | — |
 | factor estático | evento factor_estatico (cambio permanente) | actualización |
 | cambio operativo | evento cambio_operativo (cambio temporal) | ajuste |
 | revisión programada | cada 14 días de datos utilizables | actualización (evaluar una candidata) |
@@ -73,7 +89,7 @@ Entre los modelos con pliegues válidos (y que cumplen la regla del clima), el m
 
 - **Saturación del PZEM-004T** por encima de 100 A al mediodía laborable: subestima la corriente ~1–3 % (hasta ~11 % en el pico) frente al canal C del SHELLY-001; esas horas se usan (marca informativa).
 - **Clima de modelo**, no medido: punto de malla de Open-Meteo a ~3,5 km del sitio.
-- **Ventana de noviembre y diciembre sin cambio de temporada:** la línea base no cubre otras condiciones climáticas; el rango de aplicabilidad lo marca.
+- **Línea base sin clima, válida para noviembre y diciembre de 2026:** un cambio climático sostenido aparecería como sesgo en el CUSUM (ver la decisión de la sección 3).
 - **Sigma estimada con pocos días:** mientras haya menos de 5 pliegues, σ sale del entrenamiento y está subestimada; la prueba de detección es optimista.
 - El ciclo semanal tiene 1 o 2 repeticiones: el calendario se modela como laborable o finde, no por día de la semana.
 
@@ -118,6 +134,7 @@ Estado: **justificado** (hay una justificación escrita, citada), **tentativo** 
 | `calidad.hampel_n_min` | 4 | justificado | Con 4 horas por grupo se detecta un pico de 5 σ el 84 % de las veces en simulación (docstring de clean.marcar_atipicos). |
 | `calidad.excluir_atipicos` | False | justificado | Puede haber picos reales; los atípicos encontrados caen en transiciones del horario (reports/calidad_dataset.md). |
 | `suficiencia.obs_min_por_franja` | 4 | convención del protocolo | Decisión de diseño: mínimo de observaciones por franja para pasar de hora × tipo de día a hora de la semana; igual a calidad.hampel_n_min. |
+| `modelos.usar_clima` | False | justificado | Decisión del pre-análisis: el clima no es significativo con OLS y HAC y M1 no supera a M0 fuera de muestra; se excluye según ISO 50006 y el Anexo de la Circular 088 de 2023 (sección 3 de este protocolo; reports/variables.md). |
 | `validacion.esquema` | origen_movil | justificado | Series temporales: cada pliegue entrena solo con días anteriores al de prueba (reports/matriz_modelos.md). |
 | `validacion.ventana_inicial_dias` | 5 | convención del protocolo | Decisión de diseño: con el entrenamiento del ensayo (11 días) deja 6 pliegues, por encima de disparadores.pliegues_min_sigma, y el primer entrenamiento ya contiene los dos tipos de día (sábado y domingo, y tres laborables). |
 | `validacion.horizonte_dias` | 1 | convención del protocolo | Decisión de diseño: el sistema evalúa el desempeño día a día (día operativo). |

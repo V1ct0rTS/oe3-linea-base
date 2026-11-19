@@ -39,7 +39,7 @@ def analisis_potencia(df: pd.DataFrame, cfg: dict) -> dict:
     alfa = cfg["exploratorio"]["alfa"]
     pot = cfg["potencia"]["potencia_estadistica"]
     ef = efecto_clima(df, cfg).set_index("variable").loc["temp_c"]
-    horas_por_dia = ef["n"] / ef["dias"]
+    horas_por_dia = ef["n"] / ef["dias"] if ef["dias"] else 0.0
     base = {"b": float(ef["coef_kwh_por_c"]), "sigma": float(ef["desv_residuo"]),
             "s_x": float(ef["desv_x"]), "rho": float(ef["rho1"]),
             "horas_por_dia": float(horas_por_dia)}
@@ -66,6 +66,16 @@ def informe_potencia(r: dict) -> str:
         return "más de 10 000" if not np.isfinite(v) or v > 1e4 else f"{v:.0f}"
 
     alcanza = np.isfinite(r["dias_pot"]) and r["dias_disponibles_corte"] >= r["dias_pot"]
+    if not np.isfinite(r["p_actual"]):
+        return "\n".join([
+            "# Análisis de potencia para el efecto de la temperatura (T41)",
+            "",
+            (f"Generado por `uv run python -m oe3.potencia`. **Sin estimación:** hay "
+             f"{r['n_actual']} horas utilizables con clima en la ventana de los aires, no "
+             "alcanzan para estimar el efecto de temp_c. La línea base no usa clima "
+             "(`modelos.usar_clima`); este análisis es solo evidencia de esa decisión y se "
+             "calcula cuando haya una descarga de clima registrada."),
+        ]) + "\n"
     return "\n".join([
         "# Análisis de potencia para el efecto de la temperatura (T41)",
         "",
@@ -110,9 +120,12 @@ def main():
     r = analisis_potencia(df, cfg)
     md = informe_potencia(r)
     (RAIZ / "reports" / "potencia.md").write_text(md, encoding="utf-8")
-    print(f"Potencia: {r['dias_pot']:.0f} días para detectar el efecto de temp_c con potencia "
-          f"{r['potencia']:.0%}; disponibles hasta {r['fecha_corte']}: "
-          f"{r['dias_disponibles_corte']:.0f}")
+    if not np.isfinite(r["p_actual"]):
+        print(f"Potencia: sin estimación ({r['n_actual']} horas con clima en la ventana)")
+    else:
+        print(f"Potencia: {r['dias_pot']:.0f} días para detectar el efecto de temp_c con "
+              f"potencia {r['potencia']:.0%}; disponibles hasta {r['fecha_corte']}: "
+              f"{r['dias_disponibles_corte']:.0f}")
     return r, md
 
 

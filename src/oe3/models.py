@@ -3,13 +3,18 @@
 Solo usan entradas exógenas: hora local, tipo de día, ventana de los aires y clima. Nada de
 rezagos del consumo ni variables eléctricas del medidor.
 
+El clima es opcional (``modelos.usar_clima`` en config.yaml, ver ``usar_clima``). Con false, M1
+no es candidato (sin clima es el perfil de M0) y M2 usa solo hora, tipo_dia y ventana_aires: las
+columnas de clima no se leen.
+
 Todos devuelven un objeto con ``nombre``, ``p`` (número de parámetros; None en M2) y
 ``predecir(df)``. Si una fila de ``df`` tiene una combinación hora × tipo_dia que no estaba en el
 entrenamiento, su predicción queda vacía (NaN): no se rellena.
 
 - M0: perfil típico por (hora, tipo_dia).
 - M1: OLS con hora × tipo_dia y clima dentro de la ventana de los aires.
-- M2: HistGradientBoostingRegressor con las mismas entradas que M1.
+- M2: HistGradientBoostingRegressor con las mismas entradas que M1 (sin clima si
+  modelos.usar_clima = false).
 """
 
 import warnings
@@ -21,8 +26,15 @@ from statsmodels.tools.sm_exceptions import SingularMatrixWarning
 
 CLAVES = ["hora", "tipo_dia"]
 OBJETIVO = "energia_kwh"
+CLIMA = ["temp_c", "punto_rocio_c"]
 FORMULA_M1 = ("energia_kwh ~ C(hora):C(tipo_dia) + ventana_aires:temp_c"
               " + ventana_aires:punto_rocio_c")
+
+
+def usar_clima(cfg: dict | None) -> bool:
+    """modelos.usar_clima de config.yaml. Si la clave no está (configuraciones anteriores a la
+    decisión de la sesión 12), True: el comportamiento previo, con clima."""
+    return bool(((cfg or {}).get("modelos") or {}).get("usar_clima", True))
 
 
 def _combinaciones(df: pd.DataFrame) -> pd.MultiIndex:
@@ -115,31 +127,40 @@ REJILLA_M2 = [
     {"max_depth": d, "learning_rate": lr, "max_iter": it}
     for d in (2, 4) for lr in (0.05, 0.1) for it in (100, 300)
 ]
-ENTRADAS_M2 = ["hora", "tipo_dia", "ventana_aires", "temp_c", "punto_rocio_c"]
+ENTRADAS_M2_CALENDARIO = ["hora", "tipo_dia", "ventana_aires"]
+ENTRADAS_M2 = ENTRADAS_M2_CALENDARIO + CLIMA
 
 
-def _matriz_m2(df: pd.DataFrame) -> np.ndarray:
+def entradas_m2(con_clima: bool = True) -> list[str]:
+    """Columnas que lee M2: calendario y horario, más el clima si con_clima."""
+    return ENTRADAS_M2 if con_clima else ENTRADAS_M2_CALENDARIO
+
+
+def _matriz_m2(df: pd.DataFrame, con_clima: bool = True) -> np.ndarray:
     """Entradas exógenas de M2: hora y tipo_dia (categóricas, codificadas como enteros),
-    ventana_aires (0/1) y clima. Sin rezagos del consumo ni variables eléctricas."""
-    return np.column_stack([
+    ventana_aires (0/1) y, si con_clima, el clima. Sin rezagos del consumo ni variables
+    eléctricas. Sin clima, las columnas de clima no se leen (pueden no existir)."""
+    columnas = [
         df["hora"].to_numpy(float),
         (df["tipo_dia"] == "finde").to_numpy(float),
         df["ventana_aires"].astype(float).to_numpy(),
-        df["temp_c"].to_numpy(float),
-        df["punto_rocio_c"].to_numpy(float),
-    ])
+    ]
+    if con_clima:
+        columnas += [df[c].to_numpy(float) for c in CLIMA]
+    return np.column_stack(columnas)
 
 
-def _hgb(params: dict, semilla: int):
+def _hgb(params: dict, semilla: int, con_clima: bool = True):
     from sklearn.ensemble import HistGradientBoostingRegressor
 
+    categoricas = [True, True, False] + ([False] * len(CLIMA) if con_clima else [])
     return HistGradientBoostingRegressor(
-        categorical_features=[True, True, False, False, False], early_stopping=False,
-        random_state=semilla, **params)
+        categorical_features=categoricas, early_stopping=False, random_state=semilla, **params)
 
 
 class ModeloM2:
-    """HistGradientBoostingRegressor con las entradas exógenas de M1.
+    """HistGradientBoostingRegressor con las entradas exógenas de M1 (o solo calendario y
+    horario si ``con_clima`` es False).
 
     No tiene un número de parámetros comparable con M0 y M1: ``p`` es None, las métricas
     dentro de la muestra se calculan sin la corrección por p y la selección usa
@@ -150,7 +171,8 @@ class ModeloM2:
     p = None
 
     def __init__(self, estimador, params: dict, dia_validacion, vistas: pd.MultiIndex,
-                 rmse_validacion: dict):
+                 rmse_validacion: dict, con_clima: bool = True):
+        self.con_clima = con_clima
         self.estimador = estimador
         self.params = params
         self.dia_validacion = dia_validacion
@@ -158,16 +180,19 @@ class ModeloM2:
         self.rmse_validacion = rmse_validacion
 
     def predecir(self, df: pd.DataFrame) -> pd.Series:
+        con_clima = getattr(self, "con_clima", True)  # versiones guardadas antes de la opción
         pred = pd.Series(np.nan, index=df.index, name="predicho")
-        usable = (_combinaciones(df).isin(self.vistas)
-                  & df[["temp_c", "punto_rocio_c"]].notna().all(axis=1).to_numpy())
+        usable = _combinaciones(df).isin(self.vistas)
+        if con_clima:
+            usable &= df[CLIMA].notna().all(axis=1).to_numpy()
         if usable.any():
-            pred[usable] = self.estimador.predict(_matriz_m2(df[usable]))
+            pred[usable] = self.estimador.predict(_matriz_m2(df[usable], con_clima))
         return pred
 
 
 def ajustar_m2(train: pd.DataFrame, cfg: dict | None = None) -> ModeloM2:
-    """Gradient boosting con las mismas entradas que M1.
+    """Gradient boosting con las mismas entradas que M1, o solo calendario y horario si
+    modelos.usar_clima es false.
 
     Los hiperparámetros se eligen solo con ``train``: cada combinación de REJILLA_M2 se entrena
     sin el último día operativo de ``train`` y se evalúa (RMSE) en ese día; la mejor se reentrena
@@ -178,23 +203,27 @@ def ajustar_m2(train: pd.DataFrame, cfg: dict | None = None) -> ModeloM2:
         from oe3.config import cargar_config
         cfg = cargar_config()
     semilla = cfg["proyecto"]["semilla"]
-    datos = train.dropna(subset=[OBJETIVO, "temp_c", "punto_rocio_c"])
+    con_clima = usar_clima(cfg)
+    datos = train.dropna(subset=[OBJETIVO, *(CLIMA if con_clima else [])])
     dias = sorted(datos["dia_operativo"].unique())
     rmse = {}
     if len(dias) >= 2:
         validacion = (datos["dia_operativo"] == dias[-1]).to_numpy()
-        x_ent, y_ent = _matriz_m2(datos[~validacion]), datos.loc[~validacion, OBJETIVO]
-        x_val, y_val = _matriz_m2(datos[validacion]), datos.loc[validacion, OBJETIVO].to_numpy()
+        x_ent = _matriz_m2(datos[~validacion], con_clima)
+        y_ent = datos.loc[~validacion, OBJETIVO]
+        x_val = _matriz_m2(datos[validacion], con_clima)
+        y_val = datos.loc[validacion, OBJETIVO].to_numpy()
         for i, params in enumerate(REJILLA_M2):
-            pred = _hgb(params, semilla).fit(x_ent, y_ent).predict(x_val)
+            pred = _hgb(params, semilla, con_clima).fit(x_ent, y_ent).predict(x_val)
             rmse[i] = float(np.sqrt(np.mean((y_val - pred) ** 2)))
         mejor = REJILLA_M2[min(rmse, key=rmse.get)]
     else:
         mejor = REJILLA_M2[0]
-    estimador = _hgb(mejor, semilla).fit(_matriz_m2(datos), datos[OBJETIVO])
+    estimador = _hgb(mejor, semilla, con_clima).fit(_matriz_m2(datos, con_clima),
+                                                    datos[OBJETIVO])
     return ModeloM2(estimador, mejor, dias[-1] if len(dias) >= 2 else None,
                     _combinaciones(datos).unique(),
-                    {str(REJILLA_M2[i]): v for i, v in rmse.items()})
+                    {str(REJILLA_M2[i]): v for i, v in rmse.items()}, con_clima)
 
 
 def p_metricas(modelo) -> int:

@@ -10,6 +10,9 @@ de la versión:
 - "entrenamiento": días del periodo de entrenamiento (todas sus horas, utilizables o no);
 - "reporte": días posteriores al fin del entrenamiento.
 
+El rango de aplicabilidad (``fuera_de_rango``) se refiere al clima: con modelos.usar_clima =
+false la línea base no usa clima, el rango queda vacío y ninguna hora se marca.
+
 La primera versión usa linea_base.entrenamiento_inicio y linea_base.entrenamiento_fin de
 config.yaml. Ejecutar ``uv run python -m oe3.baseline``.
 """
@@ -19,6 +22,7 @@ import pandas as pd
 
 from oe3.config import cargar_config, ruta_datos
 from oe3.evaluate import MODELOS, entrenar_modelo
+from oe3.models import usar_clima
 
 VARIABLES_RANGO = ("temp_c", "punto_rocio_c")
 FACTOR_MIN, FACTOR_MAX = 0.9, 1.1
@@ -91,7 +95,7 @@ def entrenar(df: pd.DataFrame, cfg: dict, modelo_nombre: str, ini=None, fin=None
         "entrenamiento_fin": pd.Timestamp(lb_cfg["entrenamiento_fin"] if fin is None
                                           else fin).date(),
         "sigma_horaria": float(residuos.std(ddof=1)),
-        "rango": rango_aplicabilidad(entrenamiento),
+        "rango": rango_aplicabilidad(entrenamiento) if usar_clima(cfg) else {},
         "horas_entrenamiento": len(entrenamiento),
     }
 
@@ -104,13 +108,16 @@ def aplicar(df: pd.DataFrame, cfg: dict, artefacto: dict):
     modelo = artefacto["modelo"]
     out = energia_esperada(modelo, out, cfg["linea_base"]["umbral_sigma"],
                            artefacto["sigma_horaria"])
-    out["fuera_de_rango"] = marcar_fuera_de_rango(out, artefacto["rango"])
+    # Sin clima en la línea base, el control de rango del clima no aplica (aunque la versión
+    # se haya entrenado antes de la decisión y traiga un rango).
+    rango = artefacto["rango"] if usar_clima(cfg) else {}
+    out["fuera_de_rango"] = marcar_fuera_de_rango(out, rango)
     info = {
         "version": artefacto.get("id"),
         "modelo": artefacto["modelo_nombre"],
         "p": modelo.p,
         "sigma_kwh": artefacto["sigma_horaria"],
-        "rango": artefacto["rango"],
+        "rango": rango,
         "entrenamiento_inicio": artefacto["entrenamiento_inicio"],
         "entrenamiento_fin": artefacto["entrenamiento_fin"],
         "horas_entrenamiento": artefacto["horas_entrenamiento"],

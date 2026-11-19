@@ -72,7 +72,8 @@ def agregar_calendario(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     return out
 
 
-def cargar_clima(cfg: dict, horas: pd.DatetimeIndex | None = None) -> pd.DataFrame | None:
+def cargar_clima(cfg: dict, horas: pd.DatetimeIndex | None = None,
+                 omitir_faltantes: bool = False) -> pd.DataFrame | None:
     """Clima horario (T07) registrado en data/raw/MANIFEST.csv, o None si no hay ninguno.
 
     Considera los registros cuyo origen empieza por "open-meteo" (ruta relativa a data/raw), del
@@ -80,6 +81,10 @@ def cargar_clima(cfg: dict, horas: pd.DatetimeIndex | None = None) -> pd.DataFra
     dataset) elige la descarga más reciente que tenga los valores en h y h+1 de todas ellas; si
     ninguna los cubre, usa la más reciente y lo avisa. Cada archivo se verifica con su sha256
     antes de leerlo.
+
+    Con ``omitir_faltantes`` (línea base sin clima, modelos.usar_clima = false) un archivo
+    registrado que no está en disco se salta en lugar de dar error; si no queda ninguno, devuelve
+    None. Un hash que no coincide sigue siendo un error: el crudo registrado cambió.
 
     El archivo usado queda en ``clima.attrs["archivo"]`` y, si no cubre todo, el aviso en
     ``clima.attrs["aviso"]``.
@@ -104,6 +109,8 @@ def cargar_clima(cfg: dict, horas: pd.DatetimeIndex | None = None) -> pd.DataFra
     primero = None
     for _, registro in orden.iterrows():
         ruta = (carpeta / registro["archivo"]).resolve()
+        if omitir_faltantes and not ruta.exists():
+            continue
         if sha256(ruta) != registro["sha256"]:
             raise ValueError(f"El hash de {ruta.name} no coincide con MANIFEST.csv: el archivo "
                              "cambió.")
@@ -113,6 +120,8 @@ def cargar_clima(cfg: dict, horas: pd.DatetimeIndex | None = None) -> pd.DataFra
             primero = clima
         if necesarias is None or necesarias.isin(clima.index).all():
             return clima
+    if primero is None:
+        return None
     primero.attrs["aviso"] = (f"Ninguna descarga de clima registrada cubre todo el dataset; se "
                               f"usó la más reciente ({primero.attrs['archivo']}).")
     return primero

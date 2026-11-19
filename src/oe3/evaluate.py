@@ -23,9 +23,19 @@ import pandas as pd
 from oe3.config import RAIZ, cargar_config, ruta_datos
 from oe3.diagnostics import estadisticos_residuos, serie_residuos
 from oe3.metrics import metricas
-from oe3.models import ajustar_m0, ajustar_m1, ajustar_m2, p_metricas
+from oe3.models import ajustar_m0, ajustar_m1, ajustar_m2, p_metricas, usar_clima
 
 MODELOS = {"M0": ajustar_m0, "M1": ajustar_m1, "M2": ajustar_m2}
+# Modelos que solo tienen sentido con clima (M1 sin clima es el perfil de M0).
+SOLO_CON_CLIMA = ("M1",)
+
+
+def modelos_candidatos(cfg: dict) -> dict:
+    """Modelos que se validan y compiten en la selección. Con modelos.usar_clima = false, M0 y
+    M2 solo con calendario y horario (M1 queda fuera); si no, M0, M1 y M2."""
+    if usar_clima(cfg):
+        return dict(MODELOS)
+    return {k: v for k, v in MODELOS.items() if k not in SOLO_CON_CLIMA}
 METRICAS = ["cv_rmse", "nmbe", "r2", "mae"]
 DIAGNOSTICOS = ["rho1", "durbin_watson", "ljung_box_p", "n_efectivo"]
 
@@ -138,7 +148,7 @@ def evaluar(df: pd.DataFrame, cfg: dict, ventana_inicial_dias=None, modelos=None
     - detalle: métricas de prueba por modelo y pliegue;
     - predicciones: modelo, pliegue, ts_utc, observado, predicho, usar_entrenamiento.
     """
-    modelos = modelos or MODELOS
+    modelos = modelos or modelos_candidatos(cfg)
     avisos = []
     with warnings.catch_warnings(record=True) as capturados:
         warnings.simplefilter("always")
@@ -307,7 +317,19 @@ def seleccionar_modelo(matriz: pd.DataFrame, cfg: dict) -> tuple[str, str]:
             f"No hay pliegues válidos para comparar los modelos; se usa {orden[0]}, el más simple "
             "según seleccion.orden_complejidad, hasta que haya días suficientes para la "
             "validación.")
-    validos, nota_clima = _regla_clima(validos, sel, tol)
+    if usar_clima(cfg):
+        validos, nota_clima = _regla_clima(validos, sel, tol)
+    else:
+        validos = validos[~validos["modelo"].isin(SOLO_CON_CLIMA)]
+        nota_clima = ("La línea base excluye el clima (modelos.usar_clima = false): candidatos "
+                      f"{', '.join(validos['modelo'])}, solo con calendario y horario. ")
+        if "clima_significativo" in validos and validos["clima_significativo"].any():
+            detalle = (f" ({validos['clima_detalle'].iloc[0]})" if "clima_detalle" in validos
+                       else "")
+            nota_clima += (f"AVISO: en este periodo el clima sí es significativo con OLS y HAC"
+                           f"{detalle}: revisar la decisión. ")
+        if validos.empty:
+            return orden[0], nota_clima + f"Sin candidatos con pliegues válidos; se usa {orden[0]}."
     mejor = validos["cv_rmse_prueba_media"].min()
     dentro = validos[validos["cv_rmse_prueba_media"] <= mejor + tol]
     rango = dentro["modelo"].map(lambda m: orden.index(m) if m in orden else len(orden))
@@ -358,6 +380,10 @@ def anotar_clima(matriz: pd.DataFrame, df: pd.DataFrame, cfg: dict) -> pd.DataFr
     except (ValueError, KeyError, np.linalg.LinAlgError):
         return matriz.assign(clima_significativo=False, clima_detalle="sin estimación")
     alfa = cfg["exploratorio"]["alfa"]
+    if not np.isfinite(ef["p_decision"]).any():
+        return matriz.assign(clima_significativo=False,
+                             clima_detalle=f"sin estimación ({int(ef['n'].iloc[0])} horas con "
+                                           "clima)")
     detalle = "; ".join(f"{r.variable}: p OLS {r.p_ols:.3f}, p HAC {r.p_hac:.3f}"
                         for r in ef.itertuples())
     return matriz.assign(clima_significativo=bool((ef["p_decision"] < alfa).any()),
@@ -365,6 +391,14 @@ def anotar_clima(matriz: pd.DataFrame, df: pd.DataFrame, cfg: dict) -> pd.DataFr
 
 
 def _texto_regla_clima(cfg: dict) -> list[str]:
+    if not usar_clima(cfg):
+        return ["", (
+            "**Clima excluido de la línea base** (`modelos.usar_clima = false`): el pre-análisis "
+            "no mostró un aporte significativo del clima (ver la decisión en "
+            "`docs/protocolo.md`). Los candidatos son "
+            f"{', '.join(modelos_candidatos(cfg))}, solo con calendario y horario; M1 no "
+            "participa. La significancia del clima se sigue calculando como evidencia "
+            "(`reports/variables.md`).")]
     regla = cfg["seleccion"].get("regla_clima")
     if not regla:
         return []
@@ -403,7 +437,8 @@ def informe_seleccion(modelo: str, explicacion: str, cfg: dict) -> str:
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Validación por origen móvil de M0, M1 y M2.")
+    parser = argparse.ArgumentParser(description="Validación por origen móvil de los modelos "
+                                     "candidatos.")
     parser.add_argument("--ventana-inicial", type=int, default=None,
                         help="sobrescribe validacion.ventana_inicial_dias solo en esta corrida")
     args = parser.parse_args(argv)

@@ -8,9 +8,10 @@ Todos los comandos se ejecutan desde la raíz del repositorio (`C:\PROYECTOS\oe3
 
 ## 0. Antes de empezar
 
-- **Cuándo.** El día operativo del 21 nov termina el **22 nov a las 06:00** hora local. Para
-  tener ese día completo y el clima de esa noche, haga el ensayo **a partir del 22 nov a las
-  19:00 hora local** (00:00 UTC del 23 nov): la descarga de clima solo trae horas pasadas.
+- **Cuándo.** El día operativo del 21 nov termina el **22 nov a las 06:00** hora local: haga el
+  ensayo después de esa hora. Si además quiere el clima de esa noche para la evidencia
+  exploratoria (paso 2, opcional), hágalo **a partir del 22 nov a las 19:00 hora local** (00:00
+  UTC del 23 nov): la descarga de clima solo trae horas pasadas.
 - **Estado limpio.**
 
   ```
@@ -78,7 +79,16 @@ Todos los comandos se ejecutan desde la raíz del repositorio (`C:\PROYECTOS\oe3
    y el reinicio por power_on del 13 nov de 10:19 a 10:22 hora local (2 min) no está registrado
    porque es menor de 5 min.
 
-## 2. Nueva descarga del clima
+## 2. Nueva descarga del clima (opcional)
+
+**Desde la sesión 12 este paso es opcional.** La línea base excluye el clima
+(`modelos.usar_clima: false` en `config.yaml`; la decisión y su evidencia están en la sección 3
+de `docs/protocolo.md`): los candidatos son M0 y M2 solo con calendario y horario, sin control
+de rango ni disparador del clima. El flujo corre sin una descarga nueva, e incluso sin ningún
+archivo de clima en `data/external`; en ese caso `reports/calidad_dataset.md` avisa de las horas
+sin clima y solo la evidencia del análisis exploratorio (`reports/variables.md`: significancia
+e identificabilidad del clima) queda con menos días. Haga la descarga si quiere esa evidencia
+actualizada hasta el 21 nov.
 
 Desde la sesión 10, `uv run python -m oe3.temperatura` descarga hasta el menor entre el día que
 necesita el último día operativo (`datos.fin` + 1 en GMT, porque el día operativo del 21 nov
@@ -149,13 +159,18 @@ el de versiones quedan fijos: cualquier cambio posterior es una versión nueva d
 
 - [ ] **No es una prueba del flujo:** ningún reporte dice "Corrida de prueba del flujo"
   (`reports/matriz_modelos.md`, `reports/residuos.md`).
-- [ ] **Datos:** el rango llega al 22 nov 06:00 hora local; "Clima tomado de …" es la descarga
-  nueva y no hay aviso de "horas sin clima"; las horas por marca y los atípicos son razonables;
-  los huecos nuevos están en `eventos.csv`.
+- [ ] **Datos:** el rango llega al 22 nov 06:00 hora local; las horas por marca y los atípicos
+  son razonables; los huecos nuevos están en `eventos.csv`. El aviso de "horas sin clima" no
+  bloquea (la línea base no usa clima); si hizo la descarga del paso 2, "Clima tomado de …" es
+  la descarga nueva.
 - [ ] **Suficiencia:** días utilizables por tipo hasta el 17 nov (debe haber finde y el festivo
   del 16), número de pliegues (6 si no se pierden días) y modelos admitidos.
-- [ ] **Matriz y selección:** número de pliegues, modelo elegido y explicación (incluida la regla
-  del clima); diagnóstico de residuos (rho1, DW) y curva de aprendizaje.
+- [ ] **Matriz y selección:** número de pliegues, candidatos M0 y M2 (sin M1), modelo elegido y
+  explicación (debe decir que la línea base excluye el clima); diagnóstico de residuos (rho1,
+  DW) y curva de aprendizaje.
+- [ ] **Clima como evidencia:** `reports/variables.md` sigue mostrando la significancia y la
+  identificabilidad de temp_c y punto_rocio_c; el disparador "fuera de rango" aparece como
+  desactivado.
 - [ ] **Versión:** `reports/versiones_lb.csv` tiene una v1 nueva, vigente, con entrenamiento
   2026-11-07 a 2026-11-17, el modelo seleccionado y el origen de sigma; el registro anterior
   está en `reports/archivo/`.

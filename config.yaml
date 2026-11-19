@@ -45,6 +45,12 @@ calidad:
 suficiencia:
   obs_min_por_franja: 4             # para pasar de hora × tipo de día a hora de la semana
 
+modelos:
+  usar_clima: false                 # decisión del pre-análisis: la línea base excluye temp_c y
+                                    # punto_rocio_c (sin aporte significativo; ver docs/protocolo.md).
+                                    # Con false: candidatos M0 y M2 solo con calendario y horario,
+                                    # sin control de rango ni disparador del clima
+
 validacion:
   esquema: origen_movil
   ventana_inicial_dias: 5           # con entrenamiento 7-17 nov: 6 pliegues (>= pliegues_min_sigma)

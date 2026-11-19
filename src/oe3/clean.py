@@ -299,6 +299,7 @@ def construir_dataset(cfg: dict, crudos: pd.DataFrame | None = None, eventos=Non
     ``clima=None`` significa "sin clima".
     """
     from oe3 import extract, features
+    from oe3.models import usar_clima
 
     avisos = []
     if crudos is None:
@@ -310,21 +311,26 @@ def construir_dataset(cfg: dict, crudos: pd.DataFrame | None = None, eventos=Non
     horario = marcar_atipicos(horario, cfg)
     if horario.attrs.get("lecturas_nulas"):
         avisos.append(f"{horario.attrs['lecturas_nulas']} lecturas con valores nulos descartadas.")
+    con_clima = usar_clima(cfg)
+    # Sin clima en la línea base, el clima solo es evidencia del análisis exploratorio: su
+    # falta no detiene el flujo y los avisos lo dicen.
+    nota = ("" if con_clima else " La línea base no usa clima (modelos.usar_clima = false); "
+            "solo afecta a la evidencia del análisis exploratorio.")
     if clima is CARGAR:
-        clima = features.cargar_clima(cfg, horario.index)
+        clima = features.cargar_clima(cfg, horario.index, omitir_faltantes=not con_clima)
         if clima is not None:
             avisos.append(f"Clima tomado de {clima.attrs['archivo']}.")
             if "aviso" in clima.attrs:
                 avisos.append(clima.attrs["aviso"])
     if clima is None:
-        avisos.append("No hay clima registrado en data/raw/MANIFEST.csv (T07): temp_c y "
-                      "punto_rocio_c quedan vacías.")
+        avisos.append("No hay clima registrado en data/raw/MANIFEST.csv (T07) o sus archivos no "
+                      "están en disco: temp_c y punto_rocio_c quedan vacías." + nota)
     ds = features.unir_clima(horario, clima)
     sin_clima = int(ds["temp_c"].isna().sum())
     if clima is not None and sin_clima:
         primera = ds.index[ds["temp_c"].isna()][0]
         avisos.append(f"{sin_clima} horas sin clima porque la descarga no cubre h y h+1 "
-                      f"(la primera: {primera:%Y-%m-%d %H:%M} UTC).")
+                      f"(la primera: {primera:%Y-%m-%d %H:%M} UTC)." + nota)
     return ds, avisos
 
 

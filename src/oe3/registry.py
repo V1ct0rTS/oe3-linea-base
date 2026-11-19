@@ -38,7 +38,7 @@ from oe3 import baseline, triggers
 from oe3.config import RAIZ, cargar_config, ruta_datos
 from oe3.evaluate import MODELOS, entrenar_modelo, seleccionar_modelo
 from oe3.metrics import metricas
-from oe3.models import FORMULA_M1, REJILLA_M2, p_metricas
+from oe3.models import FORMULA_M1, REJILLA_M2, p_metricas, usar_clima
 
 COLUMNAS = ["id", "fecha_creacion", "modelo", "formula", "p", "entrenamiento_inicio",
             "entrenamiento_fin", "sha256_dataset", "horas_entrenamiento", "cv_rmse_muestra",
@@ -47,6 +47,21 @@ COLUMNAS = ["id", "fecha_creacion", "modelo", "formula", "p", "entrenamiento_ini
 FORMULAS = {"M0": "promedio de energia_kwh por (hora local, tipo_dia)", "M1": FORMULA_M1,
             "M2": "HistGradientBoosting(hora, tipo_dia, ventana_aires, temp_c, punto_rocio_c); "
                   f"rejilla de {len(REJILLA_M2)} combinaciones, validación con el último día"}
+FORMULA_M2_SIN_CLIMA = ("HistGradientBoosting(hora, tipo_dia, ventana_aires), sin clima; "
+                        f"rejilla de {len(REJILLA_M2)} combinaciones, validación con el último "
+                        "día")
+
+
+def _usa_clima(art: dict) -> bool:
+    """True si el modelo de la versión usa variables climáticas."""
+    nombre = art["modelo_nombre"]
+    return nombre == "M1" or (nombre == "M2" and getattr(art["modelo"], "con_clima", True))
+
+
+def formula(art: dict) -> str:
+    if art["modelo_nombre"] == "M2" and not _usa_clima(art):
+        return FORMULA_M2_SIN_CLIMA
+    return FORMULAS.get(art["modelo_nombre"], "")
 
 
 # ------------------------------------------------------------------------------------ rutas
@@ -106,7 +121,7 @@ def _fila(art: dict, df: pd.DataFrame, estado: str, motivo: str, fuera: dict) ->
     m = art["metricas_muestra"]
     return {
         "id": art["id"], "fecha_creacion": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
-        "modelo": art["modelo_nombre"], "formula": FORMULAS.get(art["modelo_nombre"], ""),
+        "modelo": art["modelo_nombre"], "formula": formula(art),
         "p": art["modelo"].p, "entrenamiento_inicio": art["entrenamiento_inicio"],
         "entrenamiento_fin": art["entrenamiento_fin"], "sha256_dataset": sha256_dataset(df),
         "horas_entrenamiento": art["horas_entrenamiento"], "cv_rmse_muestra": m["cv_rmse"],
@@ -193,6 +208,10 @@ def obtener_vigente(cfg, df, matriz=None, predicciones=None, csv=None, carpeta=N
             _guardar_artefacto(art, carpeta_p)
         avisos.append(f"Faltaba el modelo serializado de {fila['id']}: se reconstruyó con el "
                       "modelo y el periodo registrados.")
+    if not usar_clima(cfg) and _usa_clima(art):
+        avisos.append(f"La versión vigente {fila['id']} ({art['modelo_nombre']}) usa clima y "
+                      "modelos.usar_clima = false: reinicie el registro (uv run python -m "
+                      "oe3.registry reiniciar) para crear una versión sin clima.")
     if sha256_dataset(df) != fila["sha256_dataset"]:
         avisos.append(f"El dataset cambió desde que se creó {fila['id']} (hay días nuevos o se "
                       "regeneró): la versión se aplica igual, sin reentrenar.")

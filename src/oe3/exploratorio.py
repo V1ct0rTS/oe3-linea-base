@@ -101,6 +101,8 @@ def estructura_temporal(df: pd.DataFrame) -> dict:
 def r2_hora_temperatura(df: pd.DataFrame) -> float:
     """R² de temp_c ~ C(hora): cuánto de la temperatura explica solo la hora del día."""
     d = df.dropna(subset=["temp_c"])
+    if len(d) < 2:  # sin datos de clima
+        return float("nan")
     if d["temp_c"].var() == 0:
         return 1.0
     return float(smf.ols("temp_c ~ C(hora)", data=d).fit().rsquared)
@@ -109,8 +111,22 @@ def r2_hora_temperatura(df: pd.DataFrame) -> float:
 def vif_clima(df: pd.DataFrame) -> float:
     """VIF entre temp_c y punto_rocio_c (con dos variables, 1 / (1 − r²))."""
     d = df.dropna(subset=["temp_c", "punto_rocio_c"])
+    if len(d) < 3:  # sin datos de clima
+        return float("nan")
     r = np.corrcoef(d["temp_c"], d["punto_rocio_c"])[0, 1]
     return float(1 / (1 - r ** 2))
+
+
+N_MIN_EFECTO = 4  # constante + dos pendientes + al menos un grado de libertad
+COLUMNAS_EFECTO = ["coef_kwh_por_c", "ic95_inf", "ic95_sup", "p_ols", "ic95_inf_hac",
+                   "ic95_sup_hac", "p_hac", "p_decision", "desv_residuo", "desv_x", "rho1"]
+
+
+def _efecto_vacio(n: int, dias: int) -> pd.DataFrame:
+    """Tabla de efecto_clima sin estimación (faltan horas con clima)."""
+    return pd.DataFrame({"variable": ["temp_c", "punto_rocio_c"],
+                         **{c: np.nan for c in COLUMNAS_EFECTO},
+                         "rezagos_hac": 0, "n": n, "dias": dias})
 
 
 def efecto_clima(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
@@ -128,15 +144,23 @@ def efecto_clima(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     autocorrelación (HAC, Newey-West con 4·(n/100)^(2/9) rezagos). Para decidir se usa el mayor
     de los dos (p_decision): con pocas horas y horas de ventana que no son consecutivas entre
     días, el error HAC es inestable y puede salir menor que el de OLS.
+
+    Sin horas suficientes con clima (por ejemplo, si no hay archivo de clima y la línea base no
+    lo usa) devuelve la tabla con valores vacíos (NaN) y ``n`` = horas disponibles: la
+    evidencia queda pendiente, no se interrumpe el flujo.
     """
     from oe3.models import CLAVES, ajustar_m0
 
     u = utilizables(df).dropna(subset=["temp_c", "punto_rocio_c"])
+    if len(u) < N_MIN_EFECTO:
+        return _efecto_vacio(0, 0)
     residuo = u["energia_kwh"] - ajustar_m0(u).predecir(u)
     clima = u[["temp_c", "punto_rocio_c"]] - u.groupby(CLAVES)[
         ["temp_c", "punto_rocio_c"]].transform("mean")
     v = clima.assign(residuo=residuo)[u["ventana_aires"].astype(bool)].dropna(
         subset=["residuo"])
+    if len(v) < N_MIN_EFECTO:
+        return _efecto_vacio(len(v), int(u.loc[v.index, "dia_operativo"].nunique()))
     x = sm.add_constant(v[["temp_c", "punto_rocio_c"]])
     ols = sm.OLS(v["residuo"], x).fit()
     rezagos = max(1, int(4 * (len(v) / 100) ** (2 / 9)))
@@ -176,13 +200,17 @@ def _rho1_residuos(resid: pd.Series) -> float:
 # -------------------------------------------------------------------------------- T22
 
 
+def _f(x, dec=2) -> str:
+    return f"{x:.{dec}f}" if np.isfinite(x) else "— (sin datos de clima)"
+
+
 def tabla_variables(df: pd.DataFrame, por_tipo: pd.DataFrame, r2_hora: float, vif: float,
                     efecto: pd.DataFrame, corr_hr: float | None, cfg: dict) -> pd.DataFrame:
     """Tabla de variables con hipótesis física, evidencia y decisión (umbrales
     exploratorio.alfa y exploratorio.r2_max_identificable)."""
     alfa = cfg["exploratorio"]["alfa"]
     umbral_r2 = cfg["exploratorio"]["r2_max_identificable"]
-    from oe3.models import ajustar_m0
+    from oe3.models import ajustar_m0, usar_clima
 
     u = utilizables(df)
     r2_m0 = 1 - np.sum((u["energia_kwh"] - ajustar_m0(u).predecir(u)) ** 2) / np.sum(
@@ -196,10 +224,17 @@ def tabla_variables(df: pd.DataFrame, por_tipo: pd.DataFrame, r2_hora: float, vi
 
     def decision_clima(var):
         fila = efecto.set_index("variable").loc[var]
+        if not np.isfinite(fila["p_decision"]):
+            evid = (f"sin estimación: {int(fila['n'])} horas utilizables con clima en la "
+                    "ventana")
+            return evid, "sin evidencia: faltan datos de clima"
         evid = (f"coef. {fila['coef_kwh_por_c']:+.2f} kWh/°C en los residuos de M0 (IC95 OLS "
                 f"{fila['ic95_inf']:+.2f} a {fila['ic95_sup']:+.2f}; p OLS {fila['p_ols']:.3f}, "
                 f"p HAC {fila['p_hac']:.3f}; n = {int(fila['n'])})")
         if fila["p_decision"] < alfa:
+            if not usar_clima(cfg):
+                return evid, ("significativa en este periodo, pero la línea base excluye el "
+                              "clima (modelos.usar_clima = false): revisar la decisión")
             return evid, "incluida"
         if var == "temp_c" and r2_hora >= umbral_r2:
             return evid + f"; la hora explica el {r2_hora:.0%} de temp_c", \
@@ -227,10 +262,11 @@ def tabla_variables(df: pd.DataFrame, por_tipo: pd.DataFrame, r2_hora: float, vi
           "fuera; es función de hora × tipo de día"
           + (" (una sola ventana por combinación)" if por_ventana == 1 else "")
           + ", así que como efecto propio no se separa del perfil."),
-         "incluida solo como interacción con el clima (M1, M2)"),
+         ("incluida solo como interacción con el clima (M1, M2)" if usar_clima(cfg) else
+          "incluida como entrada de M2 (la línea base no usa clima)")),
         ("temp_c", "Más calor exterior, más carga térmica de los aires.",
-         ev_t + f"; R² de temp_c sobre la hora = {r2_hora:.2f}; VIF con punto_rocio_c = "
-                f"{vif:.2f}.", dec_t),
+         ev_t + f"; R² de temp_c sobre la hora = {_f(r2_hora)}; VIF con punto_rocio_c = "
+                f"{_f(vif)}.", dec_t),
         ("punto_rocio_c", "Más humedad, más carga latente de los aires.", ev_r + ".", dec_r),
         ("humedad relativa", "Carga latente.",
          f"correlación de {corr_hr:.2f} con la temperatura" if corr_hr is not None else
@@ -433,10 +469,11 @@ def ejecutar(df: pd.DataFrame, cfg: dict, carpeta_figuras, corr_hr=None) -> dict
 
 def main():
     from oe3.features import cargar_clima
+    from oe3.models import usar_clima
 
     cfg = cargar_config()
     df = pd.read_parquet(ruta_datos(cfg, "procesados") / "dataset_horario.parquet")
-    clima = cargar_clima(cfg, df.index)
+    clima = cargar_clima(cfg, df.index, omitir_faltantes=not usar_clima(cfg))
     corr_hr = (float(clima["hr_pct"].corr(clima["temp_c"]))
                if clima is not None and "hr_pct" in clima else None)
     r = ejecutar(df, cfg, RAIZ / "reports" / "figuras", corr_hr)
@@ -448,7 +485,8 @@ def main():
          "carga_base_kw", "pico_kw", "factor_carga", "pico_base", "pico_subestimado"]
     ].to_csv(reportes / "descriptores.csv", index=False, float_format="%.4f")
     (reportes / "variables.md").write_text(r["variables_md"], encoding="utf-8")
-    print(f"Exploratorio: R² de temp_c sobre la hora = {r['r2_hora_temp']:.3f}; VIF = {r['vif']:.2f}; "
+    print(f"Exploratorio: R² de temp_c sobre la hora = {_f(r['r2_hora_temp'], 3)}; "
+          f"VIF = {_f(r['vif'])}; "
           f"{len(r['figuras'])} figuras; reports/descriptores.csv y reports/variables.md")
     return r
 

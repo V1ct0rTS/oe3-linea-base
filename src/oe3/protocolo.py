@@ -14,6 +14,7 @@ Ejecutar ``uv run python -m oe3.protocolo``.
 from datetime import date
 
 from oe3.config import RAIZ, cargar_config
+from oe3.models import usar_clima
 
 JUSTIFICADO, TENTATIVO, POR_JUSTIFICAR = "justificado", "tentativo", "por justificar"
 CONVENCION = "convención del protocolo"
@@ -41,6 +42,66 @@ REFERENCIAS = [
     ("ISO 50001:2018. Sistemas de gestión de la energía — Requisitos con orientación para su "
      "uso."),
 ]
+
+# Decisión de la sesión 12: la línea base excluye el clima (modelos.usar_clima = false). Texto
+# fijo con su evidencia y fuente; la evidencia se sigue recalculando en reports/variables.md.
+DECISION_CLIMA = {
+    "evidencia": [
+        ("Pre-análisis del 13 nov de 2026 (8 días operativos; `reports/variables.md` de esa "
+         "fecha): la hora explica el 62 % de la varianza de la temperatura (R² de temp_c sobre "
+         "las indicadoras de hora = 0,62), así que su efecto se confunde con el perfil horario. "
+         "En los residuos de M0, temp_c da +0,26 kWh/°C con IC95 de OLS de −0,02 a +0,55 "
+         "(p OLS = 0,067; p HAC = 0,002; n = 61 horas de la ventana): no es significativa con "
+         "OLS, y la regla exige ambas. punto_rocio_c: p OLS = 0,482."),
+        ("Verificación con la exportación del 19 nov (sesión 11, prueba del flujo, entrenamiento "
+         "del 7 al 17 nov, 6 pliegues): temp_c +0,20 kWh/°C, IC95 de −0,20 a +0,59, p OLS = "
+         "0,328, p HAC = 0,417 (n = 103); punto_rocio_c p OLS = 0,062, p HAC = 0,036; R² de "
+         "la hora sobre la temperatura = 0,63."),
+        ("M1 (con clima) no supera a M0 fuera de muestra: CV(RMSE) medio de prueba 22,14 % "
+         "frente a 21,22 % de M0 (NMBE 2,89 % frente a 1,21 %), en la misma verificación del "
+         "19 nov."),
+    ],
+    "criterio": ("ISO 50006 y el Anexo de la Circular 088 de 2023 piden incluir en la línea base "
+                 "solo las variables relevantes con significancia estadística: las variables "
+                 "que no son significativas se excluyen. Con α = {alfa}, ninguna variable "
+                 "climática es significativa con OLS y con HAC a la vez, y el modelo con clima "
+                 "no mejora la predicción fuera de muestra."),
+    "limitacion": ("La línea base vale para las condiciones climáticas de noviembre y diciembre "
+                   "de 2026, las del periodo de datos. Un cambio climático sostenido (por "
+                   "ejemplo, de temporada) no se modela: aparecería como un sesgo en el CUSUM y "
+                   "se investigaría como cualquier episodio; si se confirma, es un motivo de "
+                   "actualización con clima (modelos.usar_clima = true)."),
+}
+
+
+def _seccion_decision_clima(cfg: dict) -> list[str]:
+    """Decisión documentada sobre el clima (solo con modelos.usar_clima = false)."""
+    if usar_clima(cfg):
+        return []
+    return [
+        "",
+        "### Decisión: la línea base excluye el clima (`modelos.usar_clima = false`)",
+        "",
+        ("temp_c y punto_rocio_c no entran a la línea base: los candidatos son M0 y M2 solo con "
+         "calendario y horario (hora, tipo_dia, ventana_aires) y M1 queda fuera de la "
+         "selección. El código del clima se conserva: el análisis exploratorio sigue "
+         "calculando su identificabilidad y su significancia como evidencia de esta decisión "
+         "(`reports/variables.md`), y la decisión se revierte con `modelos.usar_clima: true`."),
+        "",
+        "**Evidencia:**",
+        "",
+        *[f"- {e}" for e in DECISION_CLIMA["evidencia"]],
+        "",
+        "**Criterio aplicado:** " + DECISION_CLIMA["criterio"].format(
+            alfa=cfg["exploratorio"]["alfa"]),
+        "",
+        ("**Consecuencias:** sin control del rango de aplicabilidad del clima "
+         "(`fuera_de_rango`) ni disparador «fuera de rango del clima»; el flujo no necesita una "
+         "descarga de clima nueva (si falta, solo la evidencia exploratoria queda incompleta)."),
+        "",
+        "**Limitación:** " + DECISION_CLIMA["limitacion"],
+    ]
+
 
 # clave → (estado, justificación con su fuente). Solo justificaciones escritas en el
 # repositorio (docs/, reports/, README.md, CLAUDE.md, data/raw/MANIFEST.csv); si no la hay, la
@@ -95,6 +156,10 @@ JUSTIFICACIONES = {
                                  "caen en transiciones del horario (reports/calidad_dataset.md).")),
     "validacion.esquema": (JUSTIFICADO, ("Series temporales: cada pliegue entrena solo con días "
                            "anteriores al de prueba (reports/matriz_modelos.md).")),
+    "modelos.usar_clima": (JUSTIFICADO, ("Decisión del pre-análisis: el clima no es "
+                           "significativo con OLS y HAC y M1 no supera a M0 fuera de muestra; "
+                           "se excluye según ISO 50006 y el Anexo de la Circular 088 de 2023 "
+                           "(sección 3 de este protocolo; reports/variables.md).")),
     "seleccion.orden_complejidad": (JUSTIFICADO, ("M2 no tiene un número de parámetros comparable; "
                                     "el orden reemplaza a p (reports/seleccion_modelo.md).")),
     "seleccion.regla_clima.exigir_significancia": (JUSTIFICADO, ("Criterio de significancia de "
@@ -215,6 +280,7 @@ def generar(cfg: dict) -> str:
     s, d, c, h = cfg["sitio"], cfg["datos"], cfg["calidad"], cfg["horario"]
     v, sel, lb, dp = cfg["validacion"], cfg["seleccion"], cfg["linea_base"], cfg["disparadores"]
     ex, su = cfg["exploratorio"], cfg["suficiencia"]
+    con_clima = usar_clima(cfg)
     filas = tabla_parametros(cfg)
     por_justificar = [f["clave"] for f in filas if f["estado"] == POR_JUSTIFICAR]
     fin_sel = min(x for x in (d.get("fin"), lb.get("entrenamiento_fin")) if x is not None)
@@ -268,18 +334,25 @@ def generar(cfg: dict) -> str:
            f"robustos a la autocorrelación (HAC), α = {ex['alfa']}, y si no empeora fuera de "
            f"muestra más de {sel['tolerancia_cvrmse_pp']} puntos de CV(RMSE) frente al mejor "
            "modelo sin clima." if sel.get("regla_clima", {}).get("exigir_significancia") else
-           "no se exige significancia."),
+           "no se exige significancia.")
+        + ("" if con_clima else " No se aplica: la línea base excluye el clima (ver la "
+           "decisión)."),
+        *_seccion_decision_clima(cfg),
         "",
         "## 4. Modelos candidatos y entradas permitidas",
         "",
-        ("Solo entradas exógenas (calendario, horario establecido y clima): **nada de rezagos del "
-        "consumo ni variables eléctricas del mismo medidor**."),
+        ("Solo entradas exógenas (calendario, horario establecido"
+         + (" y clima" if con_clima else "; el clima está excluido") + "): **nada de rezagos "
+         "del consumo ni variables eléctricas del mismo medidor**."),
         "",
         "- **M0:** promedio de la energía horaria por hora × tipo de día.",
         ("- **M1:** OLS con hora × tipo de día y temp_c y punto_rocio_c solo dentro de la ventana "
-        "de los aires."),
-        ("- **M2:** gradient boosting (HistGradientBoostingRegressor) con las mismas entradas que "
-        "M1; hiperparámetros elegidos en una rejilla pequeña validando con el último día del "
+        "de los aires." + ("" if con_clima else " **No es candidato** (`modelos.usar_clima = "
+                           "false`).")),
+        ("- **M2:** gradient boosting (HistGradientBoostingRegressor) con "
+         + ("las mismas entradas que M1" if con_clima else
+            "hora, tipo_dia y ventana_aires, sin clima")
+         + "; hiperparámetros elegidos en una rejilla pequeña validando con el último día del "
         f"entrenamiento de cada pliegue, nunca con el día de prueba; semilla "
         f"{cfg['proyecto']['semilla']}."),
         "",
@@ -345,7 +418,8 @@ def generar(cfg: dict) -> str:
         (f"| pérdida de ajuste | CV(RMSE) > {dp['cv_rmse_max_pct']} % o |NMBE| > "
         f"{dp['nmbe_max_pct']} % en los últimos {dp['ventana_dias']} días | revisar datos |"),
         (f"| fuera de rango del clima | > {dp['frac_fuera_rango_max']:.0%} de horas del reporte "
-        "fuera del 90–110 % del rango de entrenamiento | actualización |"),
+        "fuera del 90–110 % del rango de entrenamiento | actualización |" if con_clima else
+         "| fuera de rango del clima | desactivado: la línea base no usa clima | — |"),
         "| factor estático | evento factor_estatico (cambio permanente) | actualización |",
         "| cambio operativo | evento cambio_operativo (cambio temporal) | ajuste |",
         (f"| revisión programada | cada {dp['revision_programada_dias']} días de datos utilizables "
@@ -372,7 +446,11 @@ def generar(cfg: dict) -> str:
         "SHELLY-001; esas horas se usan (marca informativa)."),
         "- **Clima de modelo**, no medido: punto de malla de Open-Meteo a ~3,5 km del sitio.",
         ("- **Ventana de noviembre y diciembre sin cambio de temporada:** la línea base no cubre "
-        "otras condiciones climáticas; el rango de aplicabilidad lo marca."),
+        "otras condiciones climáticas; el rango de aplicabilidad lo marca."
+         if con_clima else
+         "- **Línea base sin clima, válida para noviembre y diciembre de 2026:** un cambio "
+         "climático sostenido aparecería como sesgo en el CUSUM (ver la decisión de la "
+         "sección 3)."),
         ("- **Sigma estimada con pocos días:** mientras haya menos de "
         f"{dp['pliegues_min_sigma']} pliegues, σ sale del entrenamiento y está subestimada; la "
         "prueba de detección es optimista."),

@@ -30,6 +30,7 @@ def evaluar_suficiencia(df: pd.DataFrame, cfg: dict, clima_significativo=None) -
     granularidad, los modelos admitidos (modelo → motivo) y los avisos.
     """
     from oe3.evaluate import periodo_seleccion, pliegues_origen_movil
+    from oe3.models import usar_clima
 
     obs_min = cfg["suficiencia"]["obs_min_por_franja"]
     hmin = cfg["disparadores"]["horas_min_dia"]
@@ -88,7 +89,14 @@ def evaluar_suficiencia(df: pd.DataFrame, cfg: dict, clima_significativo=None) -
         avisos.append("Sin pliegues de validación: no se puede comparar modelos fuera de "
                       f"muestra (ventana inicial {cfg['validacion']['ventana_inicial_dias']} "
                       "días). Solo M0, el más simple, es defendible.")
-    for m in cfg["seleccion"].get("regla_clima", {}).get("modelos_con_clima", ["M1", "M2"]):
+    if not usar_clima(cfg):
+        # Línea base sin clima: M1 no es candidato y M2 usa solo calendario y horario, así que
+        # la significancia del clima no decide su admisión (sigue siendo evidencia).
+        modelos["M1"] = "no candidato: la línea base no usa clima (modelos.usar_clima = false)"
+        modelos["M2"] = ("no admitido: sin pliegues para validarlo fuera de muestra"
+                         if pliegues == 0 else "admitido (solo calendario y horario)")
+    for m in (cfg["seleccion"].get("regla_clima", {}).get("modelos_con_clima", ["M1", "M2"])
+              if usar_clima(cfg) else []):
         if pliegues == 0:
             modelos[m] = "no admitido: sin pliegues para validarlo fuera de muestra"
         elif clima_significativo is False:

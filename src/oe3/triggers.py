@@ -44,6 +44,7 @@ import pandas as pd
 
 from oe3.config import RAIZ, cargar_config
 from oe3.metrics import cv_rmse, nmbe
+from oe3.models import usar_clima
 
 ACCIONES = {
     "sesgo_cusum": "investigar causa",
@@ -366,14 +367,22 @@ def evaluar_todo(lb: pd.DataFrame, eventos: pd.DataFrame, cfg: dict, sigma_info=
                               f"(umbral ±{d['nmbe_max_pct']} %) en {ua['dias_ventana']} días, "
                               f"{ua['horas']} horas"})
 
-    # 3. Fuera del rango de aplicabilidad del clima
-    frac = float(rep["fuera_de_rango"].mean())
-    if frac > d["frac_fuera_rango_max"]:
-        alertas.append(_alerta(ultimo_dia, "fuera_rango", frac, d["frac_fuera_rango_max"],
-                               "fracción de horas del reporte fuera del rango del entrenamiento"))
-    estado.append({"disparador": "fuera_rango", "valor": frac, "umbral": d["frac_fuera_rango_max"],
-                   "en_alerta": frac > d["frac_fuera_rango_max"],
-                   "detalle": f"{int(rep['fuera_de_rango'].sum())} de {len(rep)} horas"})
+    # 3. Fuera del rango de aplicabilidad del clima (solo si la línea base usa clima)
+    if usar_clima(cfg):
+        frac = float(rep["fuera_de_rango"].mean())
+        if frac > d["frac_fuera_rango_max"]:
+            alertas.append(_alerta(ultimo_dia, "fuera_rango", frac, d["frac_fuera_rango_max"],
+                                   "fracción de horas del reporte fuera del rango del "
+                                   "entrenamiento"))
+        estado.append({"disparador": "fuera_rango", "valor": frac,
+                       "umbral": d["frac_fuera_rango_max"],
+                       "en_alerta": frac > d["frac_fuera_rango_max"],
+                       "detalle": f"{int(rep['fuera_de_rango'].sum())} de {len(rep)} horas"})
+    else:
+        estado.append({"disparador": "fuera_rango", "valor": np.nan, "umbral": np.nan,
+                       "en_alerta": False,
+                       "detalle": "desactivado: la línea base no usa clima "
+                                  "(modelos.usar_clima = false)"})
 
     # 4. Eventos declarados: factor estático (permanente) y cambio operativo (temporal)
     ini_rep = rep.index.min()

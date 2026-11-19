@@ -9,6 +9,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from oe3.config import RAIZ, cargar_config, ruta_datos
@@ -347,11 +348,16 @@ def _seccion_exploratorio(r) -> str:
         + _figura(fig["x4_acf_pacf"], "ACF y PACF de la energía horaria.")
         + _figura(fig["x5_stl"], "Descomposición STL con periodo de 24 h.")
         + "<h3>Relación con el clima</h3>"
-        f"<p>Identificabilidad: la hora del día explica el <strong>{r['r2_hora_temp']:.0%}</strong>"
-        " de la temperatura (R² de temp_c sobre indicadoras de hora); cuanto más alto, menos se "
-        "puede separar el efecto de la temperatura del perfil horario. VIF entre temp_c y "
-        f"punto_rocio_c en las horas de ventana: {r['vif']:.2f}.</p>"
-        "<p>Efecto del clima descontando el calendario: regresión de los residuos de M0 (horas "
+        + (f"<p>Identificabilidad: la hora del día explica el "
+           f"<strong>{r['r2_hora_temp']:.0%}</strong>"
+           " de la temperatura (R² de temp_c sobre indicadoras de hora); cuanto más alto, menos "
+           "se puede separar el efecto de la temperatura del perfil horario. VIF entre temp_c y "
+           f"punto_rocio_c en las horas de ventana: {r['vif']:.2f}.</p>"
+           if np.isfinite(r["r2_hora_temp"]) and np.isfinite(r["vif"]) else
+           "<p><strong>Sin datos de clima:</strong> no se calculan la identificabilidad ni el "
+           "efecto del clima. La línea base no usa clima (<code>modelos.usar_clima</code>); "
+           "esta evidencia se completa cuando haya una descarga registrada.</p>")
+        + "<p>Efecto del clima descontando el calendario: regresión de los residuos de M0 (horas "
         "utilizables de la ventana) sobre temp_c y punto_rocio_c. IC al 95 % de OLS; p de OLS y "
         f"robusto a la autocorrelación (HAC); decide el mayor (α = {r['alfa']}, ISO 50006 y Anexo de la "
         "Circular 088 de 2023).</p>" + t_ef
@@ -395,7 +401,8 @@ def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md,
                      if "frac_sobre_rango" in lb and saturadas.any() else 0.0)
     lb_cfg = {**cfg["linea_base"],
               **{k: info[k] for k in ("entrenamiento_inicio", "entrenamiento_fin") if k in info}}
-    rango ="; ".join(f"{v}: {lo:.1f} a {hi:.1f} °C" for v, (lo, hi) in info["rango"].items())
+    rango = ("; ".join(f"{v}: {lo:.1f} a {hi:.1f} °C" for v, (lo, hi) in info["rango"].items())
+             or "no aplica: la línea base no usa clima (modelos.usar_clima = false)")
 
     secciones = []
     secciones.append(
@@ -472,10 +479,13 @@ def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md,
         f"{lb['dia_operativo'].max()}; los extremos están incompletos).</li>"
         f"<li>Pliegues de validación con la configuración actual: {pliegues} (ventana inicial "
         f"{cfg['validacion']['ventana_inicial_dias']} días).</li>"
-        f"<li>Horas fuera del rango de aplicabilidad del clima: "
-        f"{int(lb['fuera_de_rango'].sum())} (en el reporte: {int(rep['fuera_de_rango'].sum())})."
-        "</li>"
-        f"<li><strong>Saturación del sensor.</strong> {int(lb['fuera_rango_sensor'].sum())} horas "
+        + (f"<li>Horas fuera del rango de aplicabilidad del clima: "
+           f"{int(lb['fuera_de_rango'].sum())} (en el reporte: "
+           f"{int(rep['fuera_de_rango'].sum())}).</li>" if info["rango"] else
+           "<li>Rango de aplicabilidad del clima: no aplica, la línea base no usa clima "
+           "(modelos.usar_clima = false). Un cambio climático sostenido aparecería como sesgo "
+           "en el CUSUM.</li>")
+        + f"<li><strong>Saturación del sensor.</strong> {int(lb['fuera_rango_sensor'].sum())} horas "
         "tienen lecturas por encima de los 100 A del PZEM-004T (mediodía laborable); en ellas, "
         f"en promedio, el {100 * frac_saturada:.0f} % de las lecturas está saturado. En esas "
         "lecturas el PZEM subestima la corriente entre ~1 % y ~3 %, y hasta ~11 % en el pico "
