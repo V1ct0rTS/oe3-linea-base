@@ -52,3 +52,7 @@ M2 no tiene un número de parámetros comparable: sus métricas dentro de la mue
 | M2 | 4 | 2026-11-15 | 8 | 180 | — | 24 | 0 | 34.97 | 0.61 | 0.61 | 2.25 |
 | M2 | 5 | 2026-11-16 | 9 | 204 | — | 24 | 0 | 37.41 | -4.62 | 0.51 | 2.02 |
 | M2 | 6 | 2026-11-17 | 10 | 228 | — | 22 | 0 | 25.44 | -8.60 | 0.65 | 1.93 |
+
+## Metadatos
+
+Fin del periodo de selección 2026-11-17; modelos habilitados M0,M1,M2; usar_clima false; ventana inicial 5 días; horizonte 1 día(s); huella del dataset `e65aed910ea6…`; commit 60d9e54. Quien usa esta matriz verifica que coincidan con la configuración y el dataset actuales.
