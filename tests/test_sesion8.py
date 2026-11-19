@@ -167,9 +167,11 @@ def test_suficiencia_sin_pliegues_solo_admite_m0():
 
 
 def test_hora_de_la_semana_se_admite_con_suficientes_semanas():
+    # Fechas sin festivos (12 ene – 15 feb 2027): desde la sesión 13 un festivo cuenta como
+    # domingo en la hora de la semana, y aquí solo se verifica el umbral de 4 observaciones.
     c = cfg()
-    c["datos"]["fin"] = date(2027, 1, 31)
-    r = suficiencia.evaluar_suficiencia(dataset(dias=35), c)
+    c["datos"] = {"inicio": date(2027, 1, 12), "fin": date(2027, 2, 28)}
+    r = suficiencia.evaluar_suficiencia(dataset(dias=35, inicio="2027-01-12"), c)
     assert r["granularidad"] == "hora de la semana"  # 5 semanas ≥ 4 observaciones
 
 

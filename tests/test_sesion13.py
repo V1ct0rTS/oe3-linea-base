@@ -189,3 +189,26 @@ def test_informe_muestra_el_descriptor_por_dia_semana(tmp_path):
     html = informe._seccion_exploratorio(r)
     assert "Por día de la semana" in html and "domingo o festivo" in html
     assert "diferencia_kwh" in html
+
+
+def test_hora_de_la_semana_con_lunes_festivos_no_es_suficiente():
+    """Especificación de la sesión 13: en la hora de la semana un festivo cuenta como domingo.
+    Del 2 nov al 6 dic de 2026 hay 5 lunes, pero el 2 y el 16 son festivos: los lunes quedan
+    con 3 observaciones por hora (< 4) y la hora de la semana no es suficiente; los domingos
+    reciben 5 + 2 = 7."""
+    from test_exploratorio import dataset as dataset_exploratorio
+    from test_sesion8 import cfg as cfg_sesion8
+
+    from oe3 import suficiencia
+
+    c = cfg_sesion8()
+    c["datos"]["fin"] = date(2027, 1, 31)
+    df = dataset_exploratorio(dias=35)  # días operativos 2 nov – 6 dic 2026
+    lunes = df[pd.to_datetime(df["dia_operativo"]).dt.day_of_week == 0]
+    assert sorted(set(lunes["dia_operativo"])) == [date(2026, 11, d) for d in (2, 9, 16, 23, 30)]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        r = suficiencia.evaluar_suficiencia(df, c)
+    assert r["franjas_hsem_ok"] == 168 - 24  # las 24 horas del lunes, con 3 observaciones
+    assert r["granularidad"] != "hora de la semana"
+    assert r["dias_por_dia_semana"][0] == 3 and r["dias_por_dia_semana"][6] == 7

@@ -19,6 +19,7 @@ import warnings
 import numpy as np
 import pandas as pd
 
+from oe3 import features
 from oe3.config import RAIZ, cargar_config, ruta_datos
 from oe3.features import NOMBRES_DIA_SEMANA
 
@@ -56,8 +57,11 @@ def evaluar_suficiencia(df: pd.DataFrame, cfg: dict, clima_significativo=None) -
     # franjas de calendario
     hxt = u.groupby(["hora", "tipo_dia"]).size().reindex(
         pd.MultiIndex.from_product([range(24), ["laborable", "finde"]]), fill_value=0)
-    hora_semana = (pd.to_datetime(u["dia_operativo"]).dt.day_of_week.to_numpy() * 24
-                   + u["hora"].to_numpy())
+    # Hora de la semana con el festivo como domingo, igual que dia_semana, M1 y M2 (sesión 13):
+    # un lunes festivo aporta a las horas del domingo, no a las del lunes.
+    semana = (u["dia_semana"].to_numpy() if "dia_semana" in u
+              else features.dia_semana(u["dia_operativo"]).to_numpy())
+    hora_semana = semana * 24 + u["hora"].to_numpy()
     hsem = pd.Series(hora_semana).value_counts().reindex(range(168), fill_value=0)
     if (hsem >= obs_min).all():
         granularidad = "hora de la semana"
