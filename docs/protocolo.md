@@ -16,19 +16,19 @@ Una hora es utilizable si no tiene evento, no está reconstruida, su cobertura e
 
 ## 3. Variables candidatas y regla de inclusión
 
-Calendario: hora local, tipo de día (laborable; finde = sábado, domingo y festivos de Colombia, evaluado sobre el día operativo) y ventana de los aires (laborable: 20:00–03:00, 12:00–14:00; finde: 20:00–05:00, 12:00–14:00). Clima: temp_c y punto_rocio_c (Open-Meteo, valor de la hora = promedio de h y h+1). La evidencia y la decisión de cada variable están en `reports/variables.md`.
+Calendario: hora local, tipo de día (laborable; finde = sábado, domingo y festivos de Colombia, evaluado sobre el día operativo), día de la semana del día operativo (un festivo cuenta como domingo) y ventana de los aires (laborable: 20:00–03:00, 12:00–14:00; finde: 20:00–05:00, 12:00–14:00). Clima: temp_c y punto_rocio_c (Open-Meteo, valor de la hora = promedio de h y h+1). La evidencia y la decisión de cada variable están en `reports/variables.md`.
 
 **Regla de inclusión del clima:** un modelo con clima (M1, M2) solo es candidato si temp_c o punto_rocio_c son significativas en la regresión de los residuos de M0 sobre el clima descontado del calendario, con OLS y con errores robustos a la autocorrelación (HAC), α = 0.05, y si no empeora fuera de muestra más de 2 puntos de CV(RMSE) frente al mejor modelo sin clima. No se aplica: la línea base excluye el clima (ver la decisión).
 
 ### Decisión: la línea base excluye el clima (`modelos.usar_clima = false`)
 
-temp_c y punto_rocio_c no entran a la línea base: los candidatos son M0 y M2 solo con calendario y horario (hora, tipo_dia, ventana_aires) y M1 queda fuera de la selección. El código del clima se conserva: el análisis exploratorio sigue calculando su identificabilidad y su significancia como evidencia de esta decisión (`reports/variables.md`), y la decisión se revierte con `modelos.usar_clima: true`.
+temp_c y punto_rocio_c no entran a la línea base: los candidatos M0, M1 y M2 usan solo calendario y horario (hora, tipo_dia, dia_semana, ventana_aires); MC, el modelo con clima, queda fuera de la selección. El código del clima se conserva: el análisis exploratorio sigue calculando su identificabilidad y su significancia como evidencia de esta decisión (`reports/variables.md`), y la decisión se revierte con `modelos.usar_clima: true`.
 
 **Evidencia:**
 
 - **Periodo 7–17 nov de 2026** (11 días operativos, exportación del 19 nov, 6 pliegues de validación; `reports/variables.md` y `reports/matriz_modelos.md`): en los residuos de M0, temp_c da +0,20 kWh/°C con IC95 de OLS de −0,20 a +0,59 (p OLS = 0,328; p HAC = 0,417; n = 103 horas de la ventana); la hora explica el 63 % de la varianza de la temperatura (R² = 0,63), así que su efecto se confunde con el perfil horario.
 - punto_rocio_c, en el mismo periodo: +0,32 kWh/°C, p OLS = 0,062 y p HAC = 0,036. Es significativa con HAC pero no con OLS, así que **no cumple la regla, que exige ambas**.
-- M1 (con clima) no supera a M0 fuera de muestra: CV(RMSE) medio de prueba 22,14 % frente a 21,22 % de M0 (NMBE 2,89 % frente a 1,21 %), con los mismos 6 pliegues (evaluación con `modelos.usar_clima = true` sobre el mismo dataset; la matriz del flujo ya no incluye a M1).
+- MC (OLS con hora × tipo de día y clima dentro de la ventana; se llamaba M1 antes de la sesión 13) no supera a M0 fuera de muestra: CV(RMSE) medio de prueba 22,14 % frente a 21,22 % de M0 (NMBE 2,89 % frente a 1,21 %), con los mismos 6 pliegues (evaluación con clima sobre el mismo dataset; MC no está en la matriz del flujo y se reproduce con `evaluate.evaluar(..., modelos={"M0": ..., "MC": ...})`).
 - **El punto de rocío quedó cerca del umbral** (p OLS = 0,062 frente a α = 0,05): la decisión debe revisarse si se amplía el periodo de datos; el flujo avisa en `reports/variables.md` y en la selección del modelo si el clima resulta significativo.
 - Antecedente, pre-análisis del 13 nov de 2026 (8 días operativos): temp_c +0,26 kWh/°C, IC95 de OLS de −0,02 a +0,55, p OLS = 0,067, p HAC = 0,002 (n = 61); punto_rocio_c p OLS = 0,482; R² de la hora sobre la temperatura = 0,62.
 
@@ -43,10 +43,12 @@ temp_c y punto_rocio_c no entran a la línea base: los candidatos son M0 y M2 so
 Solo entradas exógenas (calendario, horario establecido; el clima está excluido): **nada de rezagos del consumo ni variables eléctricas del mismo medidor**.
 
 - **M0:** promedio de la energía horaria por hora × tipo de día.
-- **M1:** OLS con hora × tipo de día y temp_c y punto_rocio_c solo dentro de la ventana de los aires. **No es candidato** (`modelos.usar_clima = false`).
-- **M2:** gradient boosting (HistGradientBoostingRegressor) con hora, tipo_dia y ventana_aires, sin clima; hiperparámetros elegidos en una rejilla pequeña validando con el último día del entrenamiento de cada pliegue, nunca con el día de prueba; semilla 42.
+- **M1:** mínimos cuadrados con un nivel por hora × tipo de día más un efecto constante por día de la semana, con suma cero dentro de cada tipo de día; un día de la semana sin datos en el entrenamiento recibe efecto 0 (el promedio de su tipo). p = 48 + (días de la semana presentes − tipos de día presentes).
+- **M2:** gradient boosting (HistGradientBoostingRegressor) con hora, día de la semana (categóricas) y ventana de los aires, sin clima; hiperparámetros elegidos en una rejilla pequeña validando con el último día del entrenamiento de cada pliegue, nunca con el día de prueba; semilla 42.
 
 Una combinación hora × tipo de día no vista en el entrenamiento queda sin predicción (no se rellena) y se cuenta.
+
+**Fuera de la selección:** MC, OLS con hora × tipo de día y temp_c y punto_rocio_c solo dentro de la ventana de los aires (el M1 anterior a la sesión 13). Solo se usa para reproducir la evaluación del clima.
 
 ## 5. Validación y suficiencia
 
@@ -93,7 +95,7 @@ Entre los modelos con pliegues válidos (y que cumplen la regla del clima), el m
 - **Clima de modelo**, no medido: punto de malla de Open-Meteo a ~3,5 km del sitio.
 - **Línea base sin clima, válida para noviembre y diciembre de 2026:** un cambio climático sostenido aparecería como sesgo en el CUSUM (ver la decisión de la sección 3).
 - **Sigma estimada con pocos días:** mientras haya menos de 5 pliegues, σ sale del entrenamiento y está subestimada; la prueba de detección es optimista.
-- El ciclo semanal tiene 1 o 2 repeticiones: el calendario se modela como laborable o finde, no por día de la semana.
+- El ciclo semanal tiene pocas repeticiones (1 o 2 por día de la semana): el perfil horario se estima por laborable o finde, y el día de la semana entra solo como un efecto constante por día en M1 (suma cero dentro de cada tipo) y como entrada de M2; con tan pocos días esos efectos son poco estables.
 
 ## 12. Resultado frente a prueba del flujo
 
@@ -136,14 +138,14 @@ Estado: **justificado** (hay una justificación escrita, citada), **tentativo** 
 | `calidad.hampel_n_min` | 4 | justificado | Con 4 horas por grupo se detecta un pico de 5 σ el 84 % de las veces en simulación (docstring de clean.marcar_atipicos). |
 | `calidad.excluir_atipicos` | False | justificado | Puede haber picos reales; los atípicos encontrados caen en transiciones del horario (reports/calidad_dataset.md). |
 | `suficiencia.obs_min_por_franja` | 4 | convención del protocolo | Decisión de diseño: mínimo de observaciones por franja para pasar de hora × tipo de día a hora de la semana; igual a calidad.hampel_n_min. |
-| `modelos.usar_clima` | False | justificado | Decisión del pre-análisis: el clima no es significativo con OLS y HAC y M1 no supera a M0 fuera de muestra; se excluye según ISO 50006 y el Anexo de la Circular 088 de 2023 (sección 3 de este protocolo; reports/variables.md). |
+| `modelos.usar_clima` | False | justificado | Decisión del pre-análisis: el clima no es significativo con OLS y HAC y MC no supera a M0 fuera de muestra; se excluye según ISO 50006 y el Anexo de la Circular 088 de 2023 (sección 3 de este protocolo; reports/variables.md). |
 | `validacion.esquema` | origen_movil | justificado | Series temporales: cada pliegue entrena solo con días anteriores al de prueba (reports/matriz_modelos.md). |
 | `validacion.ventana_inicial_dias` | 5 | convención del protocolo | Decisión de diseño: con el entrenamiento del ensayo (11 días) deja 6 pliegues, por encima de disparadores.pliegues_min_sigma, y el primer entrenamiento ya contiene los dos tipos de día (sábado y domingo, y tres laborables). |
 | `validacion.horizonte_dias` | 1 | convención del protocolo | Decisión de diseño: el sistema evalúa el desempeño día a día (día operativo). |
 | `seleccion.tolerancia_cvrmse_pp` | 2 | convención del protocolo | Decisión de diseño (parsimonia): un modelo más complejo solo se prefiere si mejora el CV(RMSE) de prueba en más de 2 puntos. |
 | `seleccion.orden_complejidad` | [M0, M1, M2] | justificado | M2 no tiene un número de parámetros comparable; el orden reemplaza a p (reports/seleccion_modelo.md). |
 | `seleccion.regla_clima.exigir_significancia` | True | justificado | Criterio de significancia de ISO 50006 y del Anexo de la Circular 088 de 2023 (reports/variables.md, reports/seleccion_modelo.md). |
-| `seleccion.regla_clima.modelos_con_clima` | [M1, M2] | justificado | M1 y M2 usan temp_c y punto_rocio_c (reports/seleccion_modelo.md). |
+| `seleccion.regla_clima.modelos_con_clima` | [M1, M2] | tentativo | Desde la sesión 13, M1 no usa clima y MC está siempre fuera de la selección: el valor correcto sería [M2], pendiente de confirmar. Solo actúa con modelos.usar_clima = true. |
 | `linea_base.entrenamiento_inicio` | 2026-11-07 | justificado | Igual a datos.inicio, primer día completo (reports/calidad_dataset.md). |
 | `linea_base.entrenamiento_fin` | 2026-11-17 | tentativo | Periodo de entrenamiento del ensayo, 7–17 nov, con dos fines de semana y el festivo del 16 (docs/ensayo_21nov.md); se confirma al congelar el protocolo. |
 | `linea_base.umbral_sigma` | 3 | justificado | Límites de control de 3σ de Shewhart (Montgomery, 2020). Los residuos horarios están autocorrelacionados, así que la banda es una señal de revisión y no una prueba estadística. |

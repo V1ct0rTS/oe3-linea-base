@@ -38,16 +38,19 @@ from oe3 import baseline, triggers
 from oe3.config import RAIZ, cargar_config, ruta_datos
 from oe3.evaluate import MODELOS, entrenar_modelo, seleccionar_modelo
 from oe3.metrics import metricas
-from oe3.models import FORMULA_M1, REJILLA_M2, p_metricas, usar_clima
+from oe3.models import FORMULA_MC, REJILLA_M2, p_metricas, usar_clima
 
 COLUMNAS = ["id", "fecha_creacion", "modelo", "formula", "p", "entrenamiento_inicio",
             "entrenamiento_fin", "sha256_dataset", "horas_entrenamiento", "cv_rmse_muestra",
             "nmbe_muestra", "r2_muestra", "cv_rmse_fuera", "nmbe_fuera", "fuera_origen",
             "sigma_kwh", "sigma_origen", "estado", "motivo"]
-FORMULAS = {"M0": "promedio de energia_kwh por (hora local, tipo_dia)", "M1": FORMULA_M1,
-            "M2": "HistGradientBoosting(hora, tipo_dia, ventana_aires, temp_c, punto_rocio_c); "
+FORMULAS = {"M0": "promedio de energia_kwh por (hora local, tipo_dia)",
+            "M1": ("mínimos cuadrados: nivel por (hora local, tipo_dia) + efecto por dia_semana "
+                   "con suma cero dentro de cada tipo_dia (día no visto: efecto 0)"),
+            "MC": FORMULA_MC,
+            "M2": "HistGradientBoosting(hora, dia_semana, ventana_aires, temp_c, punto_rocio_c); "
                   f"rejilla de {len(REJILLA_M2)} combinaciones, validación con el último día"}
-FORMULA_M2_SIN_CLIMA = ("HistGradientBoosting(hora, tipo_dia, ventana_aires), sin clima; "
+FORMULA_M2_SIN_CLIMA = ("HistGradientBoosting(hora, dia_semana, ventana_aires), sin clima; "
                         f"rejilla de {len(REJILLA_M2)} combinaciones, validación con el último "
                         "día")
 
@@ -55,7 +58,7 @@ FORMULA_M2_SIN_CLIMA = ("HistGradientBoosting(hora, tipo_dia, ventana_aires), si
 def _usa_clima(art: dict) -> bool:
     """True si el modelo de la versión usa variables climáticas."""
     nombre = art["modelo_nombre"]
-    return nombre == "M1" or (nombre == "M2" and getattr(art["modelo"], "con_clima", True))
+    return nombre == "MC" or (nombre == "M2" and getattr(art["modelo"], "con_clima", True))
 
 
 def formula(art: dict) -> str:

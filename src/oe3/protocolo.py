@@ -55,10 +55,11 @@ DECISION_CLIMA = {
         ("punto_rocio_c, en el mismo periodo: +0,32 kWh/°C, p OLS = 0,062 y p HAC = 0,036. Es "
          "significativa con HAC pero no con OLS, así que **no cumple la regla, que exige "
          "ambas**."),
-        ("M1 (con clima) no supera a M0 fuera de muestra: CV(RMSE) medio de prueba 22,14 % "
+        ("MC (OLS con hora × tipo de día y clima dentro de la ventana; se llamaba M1 antes de "
+         "la sesión 13) no supera a M0 fuera de muestra: CV(RMSE) medio de prueba 22,14 % "
          "frente a 21,22 % de M0 (NMBE 2,89 % frente a 1,21 %), con los mismos 6 pliegues "
-         "(evaluación con `modelos.usar_clima = true` sobre el mismo dataset; la matriz del "
-         "flujo ya no incluye a M1)."),
+         "(evaluación con clima sobre el mismo dataset; MC no está en la matriz del flujo y se "
+         "reproduce con `evaluate.evaluar(..., modelos={\"M0\": ..., \"MC\": ...})`)."),
         ("**El punto de rocío quedó cerca del umbral** (p OLS = 0,062 frente a α = 0,05): la "
          "decisión debe revisarse si se amplía el periodo de datos; el flujo avisa en "
          "`reports/variables.md` y en la selección del modelo si el clima resulta "
@@ -88,9 +89,9 @@ def _seccion_decision_clima(cfg: dict) -> list[str]:
         "",
         "### Decisión: la línea base excluye el clima (`modelos.usar_clima = false`)",
         "",
-        ("temp_c y punto_rocio_c no entran a la línea base: los candidatos son M0 y M2 solo con "
-         "calendario y horario (hora, tipo_dia, ventana_aires) y M1 queda fuera de la "
-         "selección. El código del clima se conserva: el análisis exploratorio sigue "
+        ("temp_c y punto_rocio_c no entran a la línea base: los candidatos M0, M1 y M2 usan "
+         "solo calendario y horario (hora, tipo_dia, dia_semana, ventana_aires); MC, el modelo "
+         "con clima, queda fuera de la selección. El código del clima se conserva: el análisis exploratorio sigue "
          "calculando su identificabilidad y su significancia como evidencia de esta decisión "
          "(`reports/variables.md`), y la decisión se revierte con `modelos.usar_clima: true`."),
         "",
@@ -163,7 +164,7 @@ JUSTIFICACIONES = {
     "validacion.esquema": (JUSTIFICADO, ("Series temporales: cada pliegue entrena solo con días "
                            "anteriores al de prueba (reports/matriz_modelos.md).")),
     "modelos.usar_clima": (JUSTIFICADO, ("Decisión del pre-análisis: el clima no es "
-                           "significativo con OLS y HAC y M1 no supera a M0 fuera de muestra; "
+                           "significativo con OLS y HAC y MC no supera a M0 fuera de muestra; "
                            "se excluye según ISO 50006 y el Anexo de la Circular 088 de 2023 "
                            "(sección 3 de este protocolo; reports/variables.md).")),
     "seleccion.orden_complejidad": (JUSTIFICADO, ("M2 no tiene un número de parámetros comparable; "
@@ -172,8 +173,11 @@ JUSTIFICACIONES = {
                                                    "ISO 50006 y del Anexo de la Circular 088 de "
                                                    "2023 (reports/variables.md, "
                                                    "reports/seleccion_modelo.md).")),
-    "seleccion.regla_clima.modelos_con_clima": (JUSTIFICADO, ("M1 y M2 usan temp_c y "
-                                                "punto_rocio_c (reports/seleccion_modelo.md).")),
+    "seleccion.regla_clima.modelos_con_clima": (TENTATIVO, ("Desde la sesión 13, M1 no usa "
+                                                "clima y MC está siempre fuera de la selección: "
+                                                "el valor correcto sería [M2], pendiente de "
+                                                "confirmar. Solo actúa con "
+                                                "modelos.usar_clima = true.")),
     "linea_base.entrenamiento_inicio": (JUSTIFICADO, ("Igual a datos.inicio, primer día completo "
                                         "(reports/calidad_dataset.md).")),
     "linea_base.entrenamiento_fin": (TENTATIVO, ("Periodo de entrenamiento del ensayo, 7–17 "
@@ -331,7 +335,8 @@ def generar(cfg: dict) -> str:
         "## 3. Variables candidatas y regla de inclusión",
         "",
         ("Calendario: hora local, tipo de día (laborable; finde = sábado, domingo y festivos de "
-        f"Colombia, evaluado sobre el día operativo) y ventana de los aires ({franjas}). Clima: "
+        "Colombia, evaluado sobre el día operativo), día de la semana del día operativo (un "
+        f"festivo cuenta como domingo) y ventana de los aires ({franjas}). Clima: "
         "temp_c y punto_rocio_c (Open-Meteo, valor de la hora = promedio de h y h+1). La evidencia "
         "y la decisión de cada variable están en `reports/variables.md`."),
         "",
@@ -354,18 +359,23 @@ def generar(cfg: dict) -> str:
          "del consumo ni variables eléctricas del mismo medidor**."),
         "",
         "- **M0:** promedio de la energía horaria por hora × tipo de día.",
-        ("- **M1:** OLS con hora × tipo de día y temp_c y punto_rocio_c solo dentro de la ventana "
-        "de los aires." + ("" if con_clima else " **No es candidato** (`modelos.usar_clima = "
-                           "false`).")),
-        ("- **M2:** gradient boosting (HistGradientBoostingRegressor) con "
-         + ("las mismas entradas que M1" if con_clima else
-            "hora, tipo_dia y ventana_aires, sin clima")
+        ("- **M1:** mínimos cuadrados con un nivel por hora × tipo de día más un efecto "
+         "constante por día de la semana, con suma cero dentro de cada tipo de día; un día de "
+         "la semana sin datos en el entrenamiento recibe efecto 0 (el promedio de su tipo). "
+         "p = 48 + (días de la semana presentes − tipos de día presentes)."),
+        ("- **M2:** gradient boosting (HistGradientBoostingRegressor) con hora, día de la "
+         "semana (categóricas) y ventana de los aires"
+         + (", más temp_c y punto_rocio_c" if con_clima else ", sin clima")
          + "; hiperparámetros elegidos en una rejilla pequeña validando con el último día del "
         f"entrenamiento de cada pliegue, nunca con el día de prueba; semilla "
         f"{cfg['proyecto']['semilla']}."),
         "",
         ("Una combinación hora × tipo de día no vista en el entrenamiento queda sin predicción "
         "(no se rellena) y se cuenta."),
+        "",
+        ("**Fuera de la selección:** MC, OLS con hora × tipo de día y temp_c y punto_rocio_c "
+         "solo dentro de la ventana de los aires (el M1 anterior a la sesión 13). Solo se usa "
+         "para reproducir la evaluación del clima."),
         "",
         "## 5. Validación y suficiencia",
         "",
@@ -462,8 +472,10 @@ def generar(cfg: dict) -> str:
         ("- **Sigma estimada con pocos días:** mientras haya menos de "
         f"{dp['pliegues_min_sigma']} pliegues, σ sale del entrenamiento y está subestimada; la "
         "prueba de detección es optimista."),
-        ("- El ciclo semanal tiene 1 o 2 repeticiones: el calendario se modela como laborable o "
-        "finde, no por día de la semana."),
+        ("- El ciclo semanal tiene pocas repeticiones (1 o 2 por día de la semana): el perfil "
+        "horario se estima por laborable o finde, y el día de la semana entra solo como un "
+        "efecto constante por día en M1 (suma cero dentro de cada tipo) y como entrada de M2; "
+        "con tan pocos días esos efectos son poco estables."),
         "",
         "## 12. Resultado frente a prueba del flujo",
         "",

@@ -47,8 +47,10 @@ def test_sin_la_clave_se_conserva_el_comportamiento_con_clima():
     assert list(evaluate.modelos_candidatos(cfg_sesion10())) == ["M0", "M1", "M2"]
 
 
-def test_sin_clima_los_candidatos_son_m0_y_m2():
-    assert list(evaluate.modelos_candidatos(cfg())) == ["M0", "M2"]
+def test_candidatos_m0_m1_m2_y_nunca_mc():
+    # sesión 13: M1 es de calendario (no usa clima); MC, el modelo con clima, nunca compite
+    for c in (cfg(), cfg(usar_clima=True)):
+        assert list(evaluate.modelos_candidatos(c)) == ["M0", "M1", "M2"]
 
 
 # ------------------------------------------------------- ningún candidato recibe columnas de clima
@@ -59,7 +61,7 @@ def test_ningun_candidato_lee_columnas_de_clima():
     c = cfg()
     df = dataset().drop(columns=CLIMA)
     matriz, *_ = _sin_avisos(evaluate.evaluar, df, c)
-    assert matriz["modelo"].tolist() == ["M0", "M2"]
+    assert matriz["modelo"].tolist() == ["M0", "M1", "M2"]
     assert (matriz["n_pliegues"] == 7).all()  # días 2–13 nov con ventana inicial de 5
     assert (matriz["horas_sin_prediccion"] == 0).all()
     for nombre in evaluate.modelos_candidatos(c):
@@ -74,7 +76,7 @@ def test_m2_sin_clima_usa_solo_calendario_y_horario():
     m2 = _sin_avisos(models.ajustar_m2, df, c)
     assert m2.con_clima is False
     assert m2.estimador.n_features_in_ == 3
-    assert models.entradas_m2(False) == ["hora", "tipo_dia", "ventana_aires"]
+    assert models.entradas_m2(False) == ["hora", "dia_semana", "ventana_aires"]
     # el clima no cambia la predicción: con valores absurdos o vacíos da lo mismo
     alterado = df.copy()
     alterado["temp_c"] = 1000.0
@@ -88,24 +90,24 @@ def test_con_clima_m2_sigue_usando_el_clima():
     assert m2.con_clima is True and m2.estimador.n_features_in_ == 5
 
 
-def test_seleccion_sin_clima_no_aplica_la_regla_del_clima_ni_admite_m1():
+def test_seleccion_sin_clima_no_aplica_la_regla_del_clima_ni_admite_mc():
     c = cfg()
     matriz = pd.DataFrame({
-        "modelo": ["M0", "M1", "M2"], "n_pliegues": [6, 6, 6],
-        "cv_rmse_prueba_media": [21.0, 15.0, 22.0],  # M1 sería el mejor si se admitiera
-        "clima_significativo": [False] * 3})
+        "modelo": ["M0", "M1", "M2", "MC"], "n_pliegues": [6, 6, 6, 6],
+        "cv_rmse_prueba_media": [21.0, 22.5, 22.0, 15.0],  # MC sería el mejor si se admitiera
+        "clima_significativo": [False] * 4})
     modelo, explicacion = evaluate.seleccionar_modelo(matriz, c)
     assert modelo == "M0"
-    assert "excluye el clima" in explicacion and "candidatos M0, M2," in explicacion
+    assert "excluye el clima" in explicacion and "candidatos M0, M1, M2," in explicacion
     # M2 sin clima no se excluye por la regla del clima aunque el clima no sea significativo
-    matriz["cv_rmse_prueba_media"] = [30.0, 15.0, 20.0]
+    matriz["cv_rmse_prueba_media"] = [30.0, 25.0, 20.0, 15.0]
     assert evaluate.seleccionar_modelo(matriz, c)[0] == "M2"
 
 
 def test_suficiencia_sin_clima_no_condiciona_m2_al_clima():
     r = _sin_avisos(suficiencia.evaluar_suficiencia, dataset(), cfg(), clima_significativo=False)
-    assert r["modelos"]["M1"].startswith("no candidato")
-    assert r["modelos"]["M2"].startswith("admitido")
+    assert r["modelos"]["M1"] == r["modelos"]["M2"] == "admitido (solo calendario y horario)"
+    assert "MC" not in r["modelos"]
 
 
 # --------------------------------------------------------------- rango y disparador desactivados
@@ -179,7 +181,7 @@ def test_flujo_completo_con_clima_vacio():
     matriz, _, pred, _ = _sin_avisos(evaluate.evaluar, df, c)
     matriz = _sin_avisos(evaluate.anotar_clima, matriz, df, c)
     modelo, explicacion = evaluate.seleccionar_modelo(matriz, c)
-    assert modelo in ("M0", "M2") and "excluye el clima" in explicacion
+    assert modelo in ("M0", "M1", "M2") and "excluye el clima" in explicacion
     art = _sin_avisos(baseline.entrenar, df, c, modelo)
     lb, info = baseline.aplicar(df, c, art)
     assert info["horas_reporte"] == 6 * 24 and info["horas_sin_prediccion"] == 0
@@ -194,9 +196,11 @@ def test_formula_y_aviso_del_registro():
     art = _sin_avisos(baseline.entrenar, df, c, "M2")
     art["modelo_nombre"] = "M2"
     assert "sin clima" in registry.formula(art)
+    art_mc = _sin_avisos(baseline.entrenar, df, cfg(usar_clima=True), "MC")
+    assert registry.formula(art_mc) == registry.FORMULAS["MC"]
+    assert registry._usa_clima(art_mc) and not registry._usa_clima(art)
     art_m1 = _sin_avisos(baseline.entrenar, df, cfg(usar_clima=True), "M1")
-    assert registry.formula(art_m1) == registry.FORMULAS["M1"]
-    assert registry._usa_clima(art_m1) and not registry._usa_clima(art)
+    assert "dia_semana" in registry.formula(art_m1) and not registry._usa_clima(art_m1)
 
 
 # --------------------------------------------------------------------------------- protocolo
@@ -206,7 +210,7 @@ def test_protocolo_documenta_la_decision_solo_sin_clima():
     md = protocolo.generar(cargar_config())
     decision = md[md.index("### Decisión: la línea base excluye el clima"):md.index("## 4.")]
     for texto in ("p OLS = 0,328", "p OLS = 0,062 y p HAC = 0,036", "no cumple la regla",
-                  "22,14 %", "21,22 %", "6 pliegues", "cerca del umbral", "revisarse",
+                  "MC (OLS con hora", "22,14 %", "21,22 %", "6 pliegues", "cerca del umbral", "revisarse",
                   "Antecedente", "p OLS = 0,067", "ISO 50006", "Circular 088 de 2023",
                   "se excluyen", "noviembre y diciembre de 2026", "sesgo en el CUSUM"):
         assert texto in decision, texto

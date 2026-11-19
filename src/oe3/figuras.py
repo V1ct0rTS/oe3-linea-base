@@ -23,7 +23,7 @@ from oe3.evaluate import seleccionar_modelo
 
 AZUL, NARANJA, AGUAMARINA = "#2a78d6", "#eb6834", "#1baf7a"
 # Color fijo por modelo (primeras tres posiciones de la paleta categórica, validadas por pares).
-COLOR_MODELO = {"M0": AZUL, "M1": NARANJA, "M2": AGUAMARINA}
+COLOR_MODELO = {"M0": AZUL, "M1": NARANJA, "M2": AGUAMARINA, "MC": "#7f7f7f"}
 TINTA, TINTA_2, TINTA_3 = "#0b0b0b", "#52514e", "#8a8984"
 SUPERFICIE, REJILLA = "#fcfcfb", "#e6e5e0"
 GRIS_ENTRENAMIENTO, GRIS_REPORTE, GRIS_VENTANA = "#e3e2dc", "#f1efe6", "#ecebe5"
@@ -209,7 +209,7 @@ def perfil_potencia(lb: pd.DataFrame, horario: dict):
 
 def curva_aprendizaje(curva: pd.DataFrame):
     """CV(RMSE) fuera de muestra según los días de entrenamiento, una línea por modelo."""
-    marcadores = {"M0": "o", "M1": "s", "M2": "^"}  # forma además del color
+    marcadores = {"M0": "o", "M1": "s", "M2": "^", "MC": "D"}  # forma además del color
     with plt.rc_context(ESTILO):
         fig, ax = plt.subplots(figsize=(11, 4.2))
         if curva.empty:

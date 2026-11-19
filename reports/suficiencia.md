@@ -16,7 +16,7 @@ Generado por `uv run python -m oe3.suficiencia`, sobre el periodo de selección 
 **Modelos:**
 
 - M0: admitido
-- M1: no candidato: la línea base no usa clima (modelos.usar_clima = false)
+- M1: admitido (solo calendario y horario)
 - M2: admitido (solo calendario y horario)
 
 **Avisos:**

@@ -89,12 +89,13 @@ def evaluar_suficiencia(df: pd.DataFrame, cfg: dict, clima_significativo=None) -
         avisos.append("Sin pliegues de validación: no se puede comparar modelos fuera de "
                       f"muestra (ventana inicial {cfg['validacion']['ventana_inicial_dias']} "
                       "días). Solo M0, el más simple, es defendible.")
-    if not usar_clima(cfg):
-        # Línea base sin clima: M1 no es candidato y M2 usa solo calendario y horario, así que
-        # la significancia del clima no decide su admisión (sigue siendo evidencia).
-        modelos["M1"] = "no candidato: la línea base no usa clima (modelos.usar_clima = false)"
-        modelos["M2"] = ("no admitido: sin pliegues para validarlo fuera de muestra"
-                         if pliegues == 0 else "admitido (solo calendario y horario)")
+    # M1 y M2 necesitan pliegues. Sin clima solo usan calendario y horario y la significancia
+    # del clima no decide su admisión (sigue siendo evidencia); con clima, la regla de abajo
+    # decide para los modelos de seleccion.regla_clima.modelos_con_clima.
+    for m in ("M1", "M2"):
+        modelos[m] = ("no admitido: sin pliegues para validarlo fuera de muestra"
+                      if pliegues == 0 else "admitido"
+                      + ("" if usar_clima(cfg) else " (solo calendario y horario)"))
     for m in (cfg["seleccion"].get("regla_clima", {}).get("modelos_con_clima", ["M1", "M2"])
               if usar_clima(cfg) else []):
         if pliegues == 0:

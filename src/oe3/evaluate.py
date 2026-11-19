@@ -23,18 +23,17 @@ import pandas as pd
 from oe3.config import RAIZ, cargar_config, ruta_datos
 from oe3.diagnostics import estadisticos_residuos, serie_residuos
 from oe3.metrics import metricas
-from oe3.models import ajustar_m0, ajustar_m1, ajustar_m2, p_metricas, usar_clima
+from oe3.models import ajustar_m0, ajustar_m1, ajustar_m2, ajustar_mc, p_metricas, usar_clima
 
-MODELOS = {"M0": ajustar_m0, "M1": ajustar_m1, "M2": ajustar_m2}
-# Modelos que solo tienen sentido con clima (M1 sin clima es el perfil de M0).
-SOLO_CON_CLIMA = ("M1",)
+MODELOS = {"M0": ajustar_m0, "M1": ajustar_m1, "M2": ajustar_m2, "MC": ajustar_mc}
+# Modelos que solo existen con clima. Quedan siempre fuera de la selección: MC solo reproduce la
+# evaluación del clima (evaluar(..., modelos={"M0": ..., "MC": ...})).
+SOLO_CON_CLIMA = ("MC",)
 
 
 def modelos_candidatos(cfg: dict) -> dict:
-    """Modelos que se validan y compiten en la selección. Con modelos.usar_clima = false, M0 y
-    M2 solo con calendario y horario (M1 queda fuera); si no, M0, M1 y M2."""
-    if usar_clima(cfg):
-        return dict(MODELOS)
+    """Modelos que se validan y compiten en la selección: M0, M1 y M2 (MC nunca). Con
+    modelos.usar_clima = false, M2 no lee el clima; M0 y M1 nunca lo usan."""
     return {k: v for k, v in MODELOS.items() if k not in SOLO_CON_CLIMA}
 METRICAS = ["cv_rmse", "nmbe", "r2", "mae"]
 DIAGNOSTICOS = ["rho1", "durbin_watson", "ljung_box_p", "n_efectivo"]
@@ -317,10 +316,10 @@ def seleccionar_modelo(matriz: pd.DataFrame, cfg: dict) -> tuple[str, str]:
             f"No hay pliegues válidos para comparar los modelos; se usa {orden[0]}, el más simple "
             "según seleccion.orden_complejidad, hasta que haya días suficientes para la "
             "validación.")
+    validos = validos[~validos["modelo"].isin(SOLO_CON_CLIMA)]
     if usar_clima(cfg):
         validos, nota_clima = _regla_clima(validos, sel, tol)
     else:
-        validos = validos[~validos["modelo"].isin(SOLO_CON_CLIMA)]
         nota_clima = ("La línea base excluye el clima (modelos.usar_clima = false): candidatos "
                       f"{', '.join(validos['modelo'])}, solo con calendario y horario. ")
         if "clima_significativo" in validos and validos["clima_significativo"].any():
@@ -396,8 +395,8 @@ def _texto_regla_clima(cfg: dict) -> list[str]:
             "**Clima excluido de la línea base** (`modelos.usar_clima = false`): el pre-análisis "
             "no mostró un aporte significativo del clima (ver la decisión en "
             "`docs/protocolo.md`). Los candidatos son "
-            f"{', '.join(modelos_candidatos(cfg))}, solo con calendario y horario; M1 no "
-            "participa. La significancia del clima se sigue calculando como evidencia "
+            f"{', '.join(modelos_candidatos(cfg))}, solo con calendario y horario; MC (OLS con "
+            "clima) no participa. La significancia del clima se sigue calculando como evidencia "
             "(`reports/variables.md`).")]
     regla = cfg["seleccion"].get("regla_clima")
     if not regla:

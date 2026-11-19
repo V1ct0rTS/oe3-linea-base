@@ -34,6 +34,17 @@ def es_festivo(dias: pd.Series) -> pd.Series:
     return dias.map(lambda d: d in festivos).astype(bool)
 
 
+DOMINGO = 6
+
+
+def dia_semana(dias: pd.Series) -> pd.Series:
+    """Día de la semana del día operativo: 0 = lunes … 6 = domingo; un festivo de Colombia
+    cuenta como domingo (6), igual que en tipo_dia. Así 5 y 6 son siempre "finde" y 0–4
+    "laborable"."""
+    semana = dias.map(lambda d: d.weekday()).astype(int)
+    return semana.where(~es_festivo(dias), DOMINGO).astype(int)
+
+
 def tipo_dia(dias: pd.Series) -> pd.Series:
     """"laborable" (lunes a viernes) o "finde" (sábado, domingo o festivo de Colombia)."""
     finde = dias.map(lambda d: d.weekday() >= 5).astype(bool) | es_festivo(dias)
@@ -54,9 +65,11 @@ def en_ventana(hora_local, tipo: str, horario: dict) -> bool:
 
 
 def agregar_calendario(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
-    """ts_local, dia_operativo, festivo, tipo_dia, hora y ventana_aires para un índice horario UTC.
+    """ts_local, dia_operativo, festivo, tipo_dia, dia_semana, hora y ventana_aires para un
+    índice horario UTC.
 
-    El tipo de día se evalúa sobre el día operativo (las 02:00 del sábado son del viernes), y la
+    El tipo y el día de la semana se evalúan sobre el día operativo (las 02:00 del sábado son
+    del viernes; un festivo es domingo), y la
     ventana de los aires usa el horario de ese tipo de día con la hora local de inicio de la fila.
     """
     out = df.copy()
@@ -65,6 +78,7 @@ def agregar_calendario(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     out["dia_operativo"] = dia_operativo(ts_local, cfg["sitio"]["inicio_dia_operativo"])
     out["festivo"] = es_festivo(out["dia_operativo"])
     out["tipo_dia"] = tipo_dia(out["dia_operativo"])
+    out["dia_semana"] = dia_semana(out["dia_operativo"])
     out["hora"] = ts_local.dt.hour
     out["ventana_aires"] = [
         en_ventana(t, tipo, cfg["horario"]) for t, tipo in zip(ts_local, out["tipo_dia"])

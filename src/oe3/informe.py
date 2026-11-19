@@ -343,8 +343,9 @@ def _seccion_exploratorio(r) -> str:
         f"<p>ACF a 24 h = {est['acf'][24]:.2f}; la componente diaria de la STL explica el "
         f"{est['fuerza_diaria']:.0%} de la variación sin tendencia. Hay {est['semanas']:.1f} "
         "semanas de datos: <strong>el ciclo semanal solo tiene 1 o 2 repeticiones</strong> y "
-        "no se puede estimar; por eso el tipo de día se modela como laborable o finde y no por "
-        "día de la semana.</p>"
+        "no se puede estimar como perfil propio; por eso el perfil horario se modela por "
+        "laborable o finde, y el día de la semana entra solo como un efecto constante por día "
+        "(M1) o como entrada de M2.</p>"
         + _figura(fig["x4_acf_pacf"], "ACF y PACF de la energía horaria.")
         + _figura(fig["x5_stl"], "Descomposición STL con periodo de 24 h.")
         + "<h3>Relación con el clima</h3>"

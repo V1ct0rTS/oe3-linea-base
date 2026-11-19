@@ -262,8 +262,8 @@ def tabla_variables(df: pd.DataFrame, por_tipo: pd.DataFrame, r2_hora: float, vi
           "fuera; es función de hora × tipo de día"
           + (" (una sola ventana por combinación)" if por_ventana == 1 else "")
           + ", así que como efecto propio no se separa del perfil."),
-         ("incluida solo como interacción con el clima (M1, M2)" if usar_clima(cfg) else
-          "incluida como entrada de M2 (la línea base no usa clima)")),
+         ("incluida como entrada de M2 y como interacción con el clima (MC)"
+          if usar_clima(cfg) else "incluida como entrada de M2")),
         ("temp_c", "Más calor exterior, más carga térmica de los aires.",
          ev_t + f"; R² de temp_c sobre la hora = {_f(r2_hora)}; VIF con punto_rocio_c = "
                 f"{_f(vif)}.", dec_t),

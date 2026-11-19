@@ -33,6 +33,7 @@ incrementos válidos se forma un contador corregido continuo, que es el que se i
 | `dia_operativo` | fecha | `ts_local` | Fecha de `ts_local − 06:00` (`sitio.inicio_dia_operativo`): la madrugada pertenece al día en que empezó la noche. |
 | `festivo` | booleano | librería `holidays` | True si `dia_operativo` es festivo de Colombia. |
 | `tipo_dia` | categoría | `dia_operativo` | `finde` si `dia_operativo` es sábado, domingo o festivo; si no, `laborable`. |
+| `dia_semana` | entero | `dia_operativo` | Día de la semana del día operativo: 0 = lunes … 6 = domingo; un festivo de Colombia cuenta como domingo (6). 5 y 6 son siempre `finde`. Entrada de M1 y M2. |
 | `hora` | 0–23 | `ts_local` | Hora local de inicio de la fila. |
 | `ventana_aires` | booleano | `horario.*` | True si `ts_local` (inicio de la hora) cae en alguna franja del horario de su `tipo_dia`; franjas [inicio, fin), y si fin ≤ inicio la franja cruza la medianoche (p. ej. 20:00–03:00). |
 | `temp_c` | °C | Open-Meteo `temperature_2m` (T07): la descarga `open-meteo*` más reciente de `MANIFEST.csv` que cubre el dataset, leída con `temperatura.leer_clima` tras verificar su sha256 | Promedio de los valores instantáneos en h y h+1 (UTC). Vacía si falta alguno de los dos; el reporte de calidad indica el archivo usado y cuántas horas quedan sin clima. |

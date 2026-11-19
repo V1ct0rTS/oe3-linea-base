@@ -1,4 +1,5 @@
-"""Modelos M0 y M1 (T26, T27) y validación por origen móvil (T25) con datos sintéticos."""
+"""Modelos M0 y MC (T26, T27; MC era M1 antes de la sesión 13) y validación por origen móvil
+(T25) con datos sintéticos."""
 
 import warnings
 
@@ -115,9 +116,9 @@ def test_m0_recupera_un_perfil_conocido():
     assert m.predecir(df).to_numpy() == pytest.approx(df["energia_kwh"].to_numpy())
 
 
-def test_m1_recupera_coeficientes_de_clima_conocidos():
+def test_mc_recupera_coeficientes_de_clima_conocidos():
     df = dataset(dias=21, ruido=0.3, beta_t=0.5, beta_r=0.2)
-    m = models.ajustar_m1(df)
+    m = models.ajustar_mc(df)
     params = m.resultado.params
     assert params["ventana_aires:temp_c"] == pytest.approx(0.5, abs=0.05)
     assert params["ventana_aires:punto_rocio_c"] == pytest.approx(0.2, abs=0.08)
@@ -125,9 +126,9 @@ def test_m1_recupera_coeficientes_de_clima_conocidos():
     assert not m.predecir(df).isna().any()
 
 
-def test_m1_el_clima_fuera_de_la_ventana_no_afecta():
+def test_mc_el_clima_fuera_de_la_ventana_no_afecta():
     df = dataset(dias=14, ruido=0.3, beta_t=0.5)
-    m = models.ajustar_m1(df)
+    m = models.ajustar_mc(df)
     fuera = df[~df["ventana_aires"]].copy()
     p1 = m.predecir(fuera)
     fuera["temp_c"] = np.nan
@@ -135,7 +136,10 @@ def test_m1_el_clima_fuera_de_la_ventana_no_afecta():
     assert m.predecir(fuera).to_numpy() == pytest.approx(p1.to_numpy())
 
 
-@pytest.mark.parametrize("ajustar", [models.ajustar_m0, models.ajustar_m1])
+NOMBRES = {models.ajustar_m0: "M0", models.ajustar_m1: "M1", models.ajustar_mc: "MC"}
+
+
+@pytest.mark.parametrize("ajustar", list(NOMBRES))
 def test_combinaciones_no_vistas_dan_nan_y_se_cuentan(ajustar):
     df = dataset(dias=14, ruido=0.1)
     train = df[df["tipo_dia"] == "laborable"]
@@ -146,7 +150,7 @@ def test_combinaciones_no_vistas_dan_nan_y_se_cuentan(ajustar):
 
     # en la evaluación: días 1–5 laborables (lun–vie) para entrenar; sábado como prueba
     datos = dataset(dias=6, inicio="2026-11-09 06:00", ruido=0.1)
-    nombre = "M0" if ajustar is models.ajustar_m0 else "M1"
+    nombre = NOMBRES[ajustar]
     _, detalle, pred, _ = evaluate.evaluar(datos, cfg(ventana=5), modelos={nombre: ajustar})
     assert detalle["horas_sin_prediccion"].tolist() == [24]
     assert pred["predicho"].isna().sum() == 24
@@ -168,13 +172,13 @@ def test_evaluar_produce_matriz_y_predicciones():
     assert "no es un resultado" in texto
 
 
-def test_m1_avisa_si_el_clima_no_es_identificable_y_no_por_celdas_vacias():
+def test_mc_avisa_si_el_clima_no_es_identificable_y_no_por_celdas_vacias():
     df = dataset(dias=14, ruido=0.3, beta_t=0.5)
     sin_finde_noche = df[~((df["tipo_dia"] == "finde") & (df["hora"] < 2))]
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        m = models.ajustar_m1(sin_finde_noche)  # 2 celdas vacías: no avisa
+        m = models.ajustar_mc(sin_finde_noche)  # 2 celdas vacías: no avisa
     assert m.p == 46 + 2
     nunca = df.assign(ventana_aires=False)
     with pytest.warns(UserWarning, match="no son identificables"):
-        models.ajustar_m1(nunca)
+        models.ajustar_mc(nunca)
