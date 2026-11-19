@@ -21,16 +21,14 @@ Todos los comandos se ejecutan desde la raíz del repositorio (`C:\PROYECTOS\oe3
   uv run ruff check src tests
   ```
 
-- **Decisión pendiente: periodo de validación.** La validación por origen móvil usa los días de
-  `datos.inicio` a `datos.fin`. Con `datos.fin: 2026-11-21`, la selección del modelo y la sigma
-  del CUSUM usan también los días 18–21, que son el periodo de reporte. Opciones:
-  - **(a) Ensayo limpio:** `datos.fin: 2026-11-17` durante el ensayo. Habrá 11 días y 4 pliegues
-    (< `disparadores.pliegues_min_sigma` = 5): sigma saldrá del entrenamiento y el informe lo avisará.
-  - **(b) Más pliegues:** dejar `datos.fin: 2026-11-21` (8 pliegues, sigma fuera de muestra),
-    aceptando que el reporte participa en la selección y en sigma, y anotarlo en el informe.
-
-  La separación correcta (un fin de validación distinto de `datos.fin`) requiere un cambio de
-  código que no se ha hecho.
+- **Periodo de validación (resuelto en la sesión 10).** La validación por origen móvil, la
+  suficiencia, la regla del clima, la selección del modelo y la σ del CUSUM usan solo los días
+  hasta el menor entre `datos.fin` y `linea_base.entrenamiento_fin`. Con `datos.fin: 2026-11-21`
+  y entrenamiento hasta el 17 nov, los días 18–21 (reporte) no intervienen. Con
+  `validacion.ventana_inicial_dias: 5` salen **6 pliegues** (pruebas del 12 al 17 nov), por
+  encima de `disparadores.pliegues_min_sigma` = 5, así que σ sale fuera de muestra.
+- **Plazo.** La recolección continúa después del ensayo; el análisis definitivo tiene como fecha
+  de corte el **10 dic 2026** (`potencia.fecha_corte`).
 
 ## 1. Nueva exportación de los datos y registro en `data/raw`
 
@@ -38,11 +36,18 @@ Todos los comandos se ejecutan desde la raíz del repositorio (`C:\PROYECTOS\oe3
    **2026-11-06 00:00 a 2026-11-22 06:00 hora local** (el fin del día operativo del 21 nov; si
    exporta más, el reporte incluirá también esos días). Descargue el CSV.
 2. Cópielo sin cambios a `data/raw/` (no lo renombre ni lo abra con Excel).
-3. Calcule su sha256 y su número de filas:
+3. Calcule su sha256 y su número de filas. La exportación del 19 nov trae `measured_at` y
+   `received_at` como texto en hora local (no en ms UTC); el lector lo detecta y, si el texto no
+   trae zona, lo interpreta en la hora del sitio (`America/Bogota`). Por eso el comando le pasa
+   la zona:
 
    ```
-   uv run python -c "from oe3.extract import sha256, leer_exportacion_grafana as leer; f='data/raw/NOMBRE.csv'; print(sha256(f), len(leer(f)))"
+   uv run python -c "from oe3.extract import sha256, leer_exportacion_grafana as leer; f='data/raw/NOMBRE.csv'; d=leer(f,'America/Bogota'); print(sha256(f), len(d), d.index.min(), d.index.max())"
    ```
+
+   Compruebe que el rango impreso (en UTC) va del 6 nov a las ~22:00 UTC al 22 nov a las
+   ~11:00 UTC. Si sale corrido 5 horas, la exportación no estaba en hora local: avise antes de
+   seguir.
 
 4. Agregue una fila al final de `data/raw/MANIFEST.csv` (el flujo usa la **última** fila con
    origen `grafana-export`):
@@ -59,19 +64,34 @@ Todos los comandos se ejecutan desde la raíz del repositorio (`C:\PROYECTOS\oe3
    uv run python -c "from oe3 import extract, config; c=config.cargar_config(); l=extract.filtrar_medidor(extract.leer_crudos(c),'ARMSTRONG-001'); d=l.index.to_series().diff(); print(d[d>'5min'])"
    ```
 
+   Candidatos de la bitácora reconstruida el 19 nov (hora local → UTC). Confírmelos contra la
+   salida del comando anterior antes de agregarlos; decidir si se marcan es parte del ensayo:
+
+   | hora local | causa | fila propuesta para `eventos.csv` |
+   |---|---|---|
+   | 14 nov 11:16–12:56 | desconexiones del broker con −43 dBm, cola llena, 27 huecos = 23 min | `2026-11-14T16:16:00Z,2026-11-14T17:56:00Z,corte_comunicacion,"Desconexiones del broker con señal de −43 dBm; cola llena, 27 huecos que suman 23 min",marcar` |
+   | 15 nov 15:52–15:56 | reinicio por power_on (falta de energía), 4 min | `2026-11-15T20:52:00Z,2026-11-15T20:56:00Z,reinicio_power_on,"Reinicio por power_on; hueco de 4 min",marcar` |
+   | 17 nov 13:32–14:27 | desconexión de 56 min con −47 dBm; hueco de 38 min (1 140 descartes de la cola) | `2026-11-17T18:32:00Z,2026-11-17T19:27:00Z,corte_comunicacion,"Desconexión de 56 min con señal de −47 dBm; hueco de 38 min por descarte de la cola",marcar` |
+
+   Dos diferencias con `eventos.csv` actual: el corte del 11 nov quedó registrado de 20:25 a
+   21:11 UTC y la bitácora reconstruida lo ubica de 15:24 a 16:16 hora local (20:24 a 21:16 UTC);
+   y el reinicio por power_on del 13 nov de 10:19 a 10:22 hora local (2 min) no está registrado
+   porque es menor de 5 min.
+
 ## 2. Nueva descarga del clima
 
-`uv run python -m oe3.temperatura` descarga hasta el menor entre `datos.fin` y ayer, lo que deja
-sin clima la noche del último día operativo (del 21 nov a las ~18:00 al 22 nov a las 06:00).
-Use la misma función con el fin explícito (22 nov), que guarda el CSV en `data/external` y lo
-registra en `data/raw/MANIFEST.csv`:
+Desde la sesión 10, `uv run python -m oe3.temperatura` descarga hasta el menor entre el día que
+necesita el último día operativo (`datos.fin` + 1 en GMT, porque el día operativo del 21 nov
+termina el 22 a las 06:00 hora local = 11:00 UTC) y ayer en UTC. Ejecutado desde el 22 nov a las
+19:00 hora local (23 nov en UTC), cubre hasta el 22 nov completo:
 
 ```
-uv run python -c "from oe3.config import cargar_config; from oe3.temperatura import descargar_clima; print(descargar_clima(cargar_config(), fin='2026-11-22'))"
+uv run python -m oe3.temperatura
 ```
 
-Haga este paso **antes** de cambiar `datos.fin` si elige la opción (a). El flujo usa la descarga
-registrada más reciente que cubra el dataset y lo indica en `reports/calidad_dataset.md`.
+El archivo queda en `data/external` y se registra en `data/raw/MANIFEST.csv`. El flujo usa la
+descarga registrada más reciente que cubra el dataset y lo indica en
+`reports/calidad_dataset.md`.
 
 ## 3. Ajuste de periodos en `config.yaml`
 
@@ -81,8 +101,7 @@ linea_base:
   entrenamiento_fin: 2026-11-17     # el reporte empieza el 18 nov
 ```
 
-Y `datos.fin` según la decisión del paso 0 (`2026-11-17` o `2026-11-21`). No cambie otros
-valores durante el ensayo. Compruebe:
+`datos.fin` queda en `2026-11-21`. No cambie otros valores durante el ensayo. Compruebe:
 
 ```
 uv run pytest tests/test_config.py
@@ -133,8 +152,8 @@ el de versiones quedan fijos: cualquier cambio posterior es una versión nueva d
 - [ ] **Datos:** el rango llega al 22 nov 06:00 hora local; "Clima tomado de …" es la descarga
   nueva y no hay aviso de "horas sin clima"; las horas por marca y los atípicos son razonables;
   los huecos nuevos están en `eventos.csv`.
-- [ ] **Suficiencia:** días utilizables por tipo (debe haber finde y el festivo del 16), número
-  de pliegues y modelos admitidos.
+- [ ] **Suficiencia:** días utilizables por tipo hasta el 17 nov (debe haber finde y el festivo
+  del 16), número de pliegues (6 si no se pierden días) y modelos admitidos.
 - [ ] **Matriz y selección:** número de pliegues, modelo elegido y explicación (incluida la regla
   del clima); diagnóstico de residuos (rho1, DW) y curva de aprendizaje.
 - [ ] **Versión:** `reports/versiones_lb.csv` tiene una v1 nueva, vigente, con entrenamiento

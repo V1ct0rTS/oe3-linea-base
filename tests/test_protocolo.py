@@ -27,8 +27,8 @@ def test_estados_validos_y_clave_nueva_queda_por_justificar():
     cfg = copy.deepcopy(cargar_config())
     cfg["calidad"]["parametro_nuevo"] = 1
     filas = {f["clave"]: f for f in protocolo.tabla_parametros(cfg)}
-    assert {f["estado"] for f in filas.values()} <= {
-        protocolo.JUSTIFICADO, protocolo.TENTATIVO, protocolo.POR_JUSTIFICAR}
+    # sesión 10: se agrega el estado "convención del protocolo"
+    assert {f["estado"] for f in filas.values()} <= set(protocolo.ESTADOS)
     assert filas["calidad.parametro_nuevo"]["estado"] == protocolo.POR_JUSTIFICAR
     assert "`calidad.parametro_nuevo`" in protocolo.generar(cfg).split("**Por justificar")[1]
 
@@ -40,3 +40,17 @@ def test_el_protocolo_sigue_los_valores_de_config():
     md = protocolo.generar(cfg)
     assert "≥ 17 horas utilizables" in md
     assert "más de 3 puntos" in md
+
+
+def test_parametros_con_referencia_y_convenciones_sesion10():
+    filas = {f["clave"]: f for f in protocolo.tabla_parametros(cargar_config())}
+    for clave in ("disparadores.cv_rmse_max_pct", "disparadores.nmbe_max_pct",
+                  "disparadores.cusum_k_sigma", "disparadores.cusum_h_sigma",
+                  "linea_base.umbral_sigma"):
+        assert filas[clave]["estado"] == protocolo.JUSTIFICADO, clave
+    for clave in ("validacion.ventana_inicial_dias", "validacion.horizonte_dias",
+                  "disparadores.revision_programada_dias"):
+        assert filas[clave]["estado"] == protocolo.CONVENCION, clave
+    md = protocolo.generar(cargar_config())
+    assert "## 14. Referencias" in md and "Montgomery" in md and "Guideline 14" in md
+    assert "**Por justificar (0):** ninguno." in md

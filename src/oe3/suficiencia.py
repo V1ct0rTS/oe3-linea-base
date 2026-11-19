@@ -29,11 +29,11 @@ def evaluar_suficiencia(df: pd.DataFrame, cfg: dict, clima_significativo=None) -
     clima; si es None, no se evalúa ese criterio. Devuelve un dict con los indicadores, la
     granularidad, los modelos admitidos (modelo → motivo) y los avisos.
     """
-    from oe3.evaluate import periodo_analisis, pliegues_origen_movil
+    from oe3.evaluate import periodo_seleccion, pliegues_origen_movil
 
     obs_min = cfg["suficiencia"]["obs_min_por_franja"]
     hmin = cfg["disparadores"]["horas_min_dia"]
-    periodo = periodo_analisis(df, cfg)
+    periodo = periodo_seleccion(df, cfg)  # la suficiencia decide qué modelos se comparan
     u = periodo[periodo["usar_entrenamiento"].astype(bool)]
     avisos = []
 
@@ -114,8 +114,9 @@ def informe_suficiencia(r: dict) -> str:
     lineas = [
         "# Suficiencia de datos (T24)",
         "",
-        ("Generado por `uv run python -m oe3.suficiencia`, sobre el periodo de análisis "
-        "(datos.inicio a datos.fin)."),
+        ("Generado por `uv run python -m oe3.suficiencia`, sobre el periodo de selección "
+        "(datos.inicio al menor entre datos.fin y linea_base.entrenamiento_fin): el periodo de "
+        "reporte de la línea base no interviene en la decisión de qué modelos se comparan."),
         "",
         "| criterio | valor |",
         "|---|---|",

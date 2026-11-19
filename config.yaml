@@ -47,7 +47,7 @@ suficiencia:
 
 validacion:
   esquema: origen_movil
-  ventana_inicial_dias: 7
+  ventana_inicial_dias: 5           # con entrenamiento 7-17 nov: 6 pliegues (>= pliegues_min_sigma)
   horizonte_dias: 1
 
 seleccion:

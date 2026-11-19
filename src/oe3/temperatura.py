@@ -71,11 +71,28 @@ def url_consulta(cfg: dict, inicio: date, fin: date) -> str:
     return f"{URL_API}?{urlencode(parametros, safe=',')}"
 
 
+def fin_necesario(cfg: dict) -> date:
+    """Último día, en la zona de la descarga, que necesita el clima del último día operativo.
+
+    El día operativo datos.fin termina al día siguiente a la hora de sitio.inicio_dia_operativo
+    (06:00 hora local = 11:00 UTC en Bogotá), y el clima de una hora es el promedio de h y h+1,
+    así que hace falta la hora en que termina. Con la descarga en GMT es datos.fin + 1 día.
+    """
+    sitio = cfg.get("sitio", {})
+    zona = sitio.get("zona_horaria", "UTC")
+    inicio_dia = sitio.get("inicio_dia_operativo", "00:00")
+    fin_local = pd.Timestamp(f"{pd.Timestamp(cfg['datos']['fin']).date()} {inicio_dia}",
+                             tz=zona) + pd.Timedelta(days=1)
+    zona_descarga = cfg.get("clima", {}).get("zona_horaria_descarga", "UTC")
+    return fin_local.tz_convert(zona_descarga).date()
+
+
 def rango_por_defecto(cfg: dict, hoy: date) -> tuple[date, date]:
-    """inicio = clima.inicio; fin = el menor entre datos.fin y ayer (UTC), para que todas las
-    horas descargadas sean pasadas y ninguna sea pronóstico."""
+    """inicio = clima.inicio; fin = el menor entre ``fin_necesario`` (cubre el último día
+    operativo completo) y ayer (UTC), para que todas las horas descargadas sean pasadas y
+    ninguna sea pronóstico."""
     inicio = pd.Timestamp(cfg["clima"]["inicio"]).date()
-    fin = min(pd.Timestamp(cfg["datos"]["fin"]).date(), hoy - timedelta(days=1))
+    fin = min(fin_necesario(cfg), hoy - timedelta(days=1))
     return inicio, fin
 
 

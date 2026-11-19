@@ -1,7 +1,9 @@
 """Validación por origen móvil y matriz comparativa de modelos (T25).
 
-Pliegues por día operativo, dentro del periodo de análisis de config.yaml (datos.inicio a
-datos.fin, ambos inclusive). En cada pliegue se entrena con todos los días anteriores al de prueba
+Pliegues por día operativo, dentro del periodo de selección: de datos.inicio al menor entre
+datos.fin y linea_base.entrenamiento_fin, ambos inclusive (``periodo_seleccion``). Los días del
+periodo de reporte de la línea base no intervienen en la validación, en la regla del clima, en
+la selección del modelo ni en la sigma del CUSUM. En cada pliegue se entrena con todos los días anteriores al de prueba
 (ventana creciente, al menos validacion.ventana_inicial_dias días) y se prueba con los
 validacion.horizonte_dias días siguientes; el origen avanza horizonte_dias, de modo que las pruebas
 no se solapan. Solo las filas con usar_entrenamiento = True entran al entrenamiento y a las
@@ -70,6 +72,28 @@ def periodo_analisis(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     return df[mascara.to_numpy()]
 
 
+def fin_seleccion(cfg: dict):
+    """Último día operativo que puede intervenir en la selección del modelo y en sigma.
+
+    Es el menor entre datos.fin y linea_base.entrenamiento_fin. Así el periodo de reporte de la
+    línea base nunca participa en la validación, en la regla del clima, en la selección ni en la
+    sigma del CUSUM: si lo hiciera, la línea base se evaluaría con días que ya vio. No es una
+    clave aparte de config.yaml para que no pueda desalinearse del entrenamiento.
+    """
+    fines = [cfg.get("datos", {}).get("fin"), cfg.get("linea_base", {}).get("entrenamiento_fin")]
+    fines = [pd.Timestamp(f) for f in fines if f is not None]
+    return min(fines) if fines else None
+
+
+def periodo_seleccion(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
+    """Filas del periodo de análisis cuyo día operativo no pasa de ``fin_seleccion``."""
+    sub = periodo_analisis(df, cfg)
+    fin = fin_seleccion(cfg)
+    if fin is None:
+        return sub
+    return sub[(pd.to_datetime(sub["dia_operativo"]) <= fin).to_numpy()]
+
+
 def pliegues_origen_movil(df: pd.DataFrame, cfg: dict, ventana_inicial_dias=None) -> list:
     """Genera los pares entrenamiento/prueba por días operativos.
 
@@ -79,7 +103,7 @@ def pliegues_origen_movil(df: pd.DataFrame, cfg: dict, ventana_inicial_dias=None
     val = cfg["validacion"]
     ventana = val["ventana_inicial_dias"] if ventana_inicial_dias is None else ventana_inicial_dias
     horizonte = val["horizonte_dias"]
-    df = periodo_analisis(df, cfg)
+    df = periodo_seleccion(df, cfg)
     dias = sorted(df["dia_operativo"].unique())
 
     pliegues = []
@@ -151,7 +175,7 @@ def evaluar(df: pd.DataFrame, cfg: dict, ventana_inicial_dias=None, modelos=None
                     pd.DataFrame(columns=["modelo", "pliegue", "ts_utc", "observado", "predicho",
                                           "usar_entrenamiento"]))
 
-    completo = periodo_analisis(df, cfg)
+    completo = periodo_seleccion(df, cfg)
     completo = completo[completo["usar_entrenamiento"].to_numpy(bool)]
     filas = []
     for nombre, ajustar in modelos.items():
@@ -177,6 +201,14 @@ def evaluar(df: pd.DataFrame, cfg: dict, ventana_inicial_dias=None, modelos=None
     return pd.DataFrame(filas), detalle, predicciones, avisos
 
 
+def _texto_fin_seleccion(cfg: dict) -> str:
+    try:
+        fin = fin_seleccion(cfg)
+    except (ValueError, TypeError):  # fechas que no se interpretan: se muestran tal cual
+        return str(cfg.get("datos", {}).get("fin"))
+    return "el último día disponible" if fin is None else str(fin.date())
+
+
 def informe_matriz(matriz, detalle, cfg, ventana_usada, avisos=()) -> str:
     """Matriz comparativa en Markdown."""
     ventana_cfg = cfg["validacion"]["ventana_inicial_dias"]
@@ -194,7 +226,8 @@ def informe_matriz(matriz, detalle, cfg, ventana_usada, avisos=()) -> str:
     lineas += [
         ("Generado por `uv run python -m oe3.evaluate`. Validación por origen móvil: ventana "
         f"inicial {ventana_usada} días, horizonte {cfg['validacion']['horizonte_dias']} día(s), "
-        f"periodo {cfg['datos']['inicio']} a {cfg['datos']['fin']}. Solo filas con "
+        f"periodo de selección {cfg['datos']['inicio']} a {_texto_fin_seleccion(cfg)} (el "
+        "periodo de reporte de la línea base no interviene). Solo filas con "
         "usar_entrenamiento = True. CV(RMSE) y NMBE en %, MAE en kWh; NMBE positivo = el modelo "
         "subestima."),
         "",
@@ -220,7 +253,8 @@ def informe_matriz(matriz, detalle, cfg, ventana_usada, avisos=()) -> str:
         *[f"| {r['modelo']} | {f(r['rho1'])} | {f(r['durbin_watson'])} | "
           f"{f(r['ljung_box_p'], 3)} | {f(r['n_efectivo'], 0)} |" for _, r in matriz.iterrows()],
         "",
-        "## Dentro de la muestra (ajuste con todas las horas usables del periodo, con p)",
+        ("## Dentro de la muestra (ajuste con todas las horas usables del periodo de selección, "
+         "con p)"),
         "",
         ("M2 no tiene un número de parámetros comparable: sus métricas dentro de la muestra van "
         "sin la corrección por p (columna «corrección p»)."),
@@ -320,7 +354,7 @@ def anotar_clima(matriz: pd.DataFrame, df: pd.DataFrame, cfg: dict) -> pd.DataFr
     from oe3.exploratorio import efecto_clima
 
     try:
-        ef = efecto_clima(df, cfg)
+        ef = efecto_clima(periodo_seleccion(df, cfg), cfg)
     except (ValueError, KeyError, np.linalg.LinAlgError):
         return matriz.assign(clima_significativo=False, clima_detalle="sin estimación")
     alfa = cfg["exploratorio"]["alfa"]

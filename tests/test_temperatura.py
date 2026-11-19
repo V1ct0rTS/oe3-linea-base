@@ -115,10 +115,19 @@ def test_url_toma_coordenadas_variables_zona_y_formato_de_config(descarga):
     assert consulta["end_date"] == ["2026-11-12"]
 
 
-def test_fin_por_defecto_no_pasa_de_datos_fin():
-    cfg = {"clima": {"inicio": date(2026, 11, 6)}, "datos": {"fin": date(2026, 11, 21)}}
+def test_fin_por_defecto_cubre_el_ultimo_dia_operativo_completo():
+    # Sesión 10: el día operativo del 21 nov termina el 22 a las 06:00 hora local (11:00 UTC);
+    # la descarga en GMT debe llegar al 22 nov, pero no más allá.
+    cfg = {"sitio": {"zona_horaria": "America/Bogota", "inicio_dia_operativo": "06:00"},
+           "clima": {"inicio": date(2026, 11, 6), "zona_horaria_descarga": "GMT"},
+           "datos": {"fin": date(2026, 11, 21)}}
+    assert temperatura.fin_necesario(cfg) == date(2026, 11, 22)
     assert temperatura.rango_por_defecto(cfg, date(2026, 12, 5)) == (
-        date(2026, 11, 6), date(2026, 11, 21))
+        date(2026, 11, 6), date(2026, 11, 22))
+    # el 22 nov a las 19:00 hora local ya es 23 nov en UTC: ayer = 22 nov, se descarga completo
+    assert temperatura.rango_por_defecto(cfg, date(2026, 11, 23))[1] == date(2026, 11, 22)
+    # antes de eso solo se descarga hasta ayer (sin pronósticos)
+    assert temperatura.rango_por_defecto(cfg, date(2026, 11, 22))[1] == date(2026, 11, 21)
 
 
 def test_archivo_guardado_sin_cambios_y_registrado_con_su_hash(descarga):

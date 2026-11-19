@@ -1,6 +1,6 @@
 # Protocolo del análisis (T43)
 
-Generado por `uv run python -m oe3.protocolo` a partir de `config.yaml` (2026-11-13). No editar a mano: los valores se actualizan solos.
+Generado por `uv run python -m oe3.protocolo` a partir de `config.yaml` (2026-11-19). No editar a mano: los valores se actualizan solos.
 
 ## 1. Objetivo y frontera
 
@@ -32,7 +32,7 @@ Una combinación hora × tipo de día no vista en el entrenamiento queda sin pre
 
 ## 5. Validación y suficiencia
 
-Validación por origen móvil (origen_movil) por día operativo: entrenamiento con todos los días anteriores (al menos 7), prueba con los 1 días siguientes; solo horas utilizables. Suficiencia (`reports/suficiencia.md`): días utilizables por tipo, completitud, pliegues posibles, cobertura del rango de temperatura y franjas con al menos 4 observaciones (para pasar de hora × tipo de día a hora de la semana). Sin pliegues, solo M0 es defendible.
+Validación por origen móvil (origen_movil) por día operativo: entrenamiento con todos los días anteriores (al menos 5), prueba con los 1 días siguientes; solo horas utilizables. **La validación, la suficiencia, la regla del clima, la selección del modelo y la σ del CUSUM usan solo los días hasta 2026-11-11** (el menor entre `datos.fin` y `linea_base.entrenamiento_fin`): los días del periodo de reporte no intervienen. Suficiencia (`reports/suficiencia.md`): días utilizables por tipo, completitud, pliegues posibles, cobertura del rango de temperatura y franjas con al menos 4 observaciones (para pasar de hora × tipo de día a hora de la semana). Sin pliegues, solo M0 es defendible.
 
 ## 6. Métricas y convenciones
 
@@ -85,7 +85,7 @@ Entre los modelos con pliegues válidos (y que cumplen la regla del clima), el m
 
 ## 13. Parámetros de config.yaml
 
-Estado: **justificado** (hay una justificación escrita, citada), **tentativo** (evidencia parcial o valor provisional) o **por justificar** (sin justificación escrita).
+Estado: **justificado** (hay una justificación escrita, citada), **tentativo** (evidencia parcial o valor provisional), **convención del protocolo** (decisión de diseño declarada como tal, sin respaldo bibliográfico) o **por justificar** (sin justificación escrita).
 
 | parámetro | valor | estado | justificación |
 |---|---|---|---|
@@ -112,43 +112,52 @@ Estado: **justificado** (hay una justificación escrita, citada), **tentativo** 
 | `calidad.frac_max_sobre_rango` | 1.0 | justificado | Excluir las horas saturadas dejaría la línea base sin el mediodía laborable (docs/diccionario_datos.md, limitación). |
 | `calidad.potencia_max_kw` | 35 | tentativo | Tope por encima de la máxima observada (22,2 kW, config.yaml); no hay un dato de capacidad del tablero que lo respalde. |
 | `calidad.margen_salto_wh` | 20 | tentativo | Resolución del contador (1 Wh por conductor) y desfase de marcas (config.yaml); sin análisis de sensibilidad. |
-| `calidad.distancia_max_frontera_min` | 5 | por justificar | — |
-| `calidad.factor_cobertura_intervalo` | 1.5 | por justificar | — |
+| `calidad.distancia_max_frontera_min` | 5 | convención del protocolo | Decisión de diseño: si no hay lectura a menos de 5 min de una frontera horaria, la energía de la hora se marca como reconstruida (T10). |
+| `calidad.factor_cobertura_intervalo` | 1.5 | convención del protocolo | Decisión de diseño: cada lectura cubre hasta 1,5 veces su intervalo de muestreo al calcular la cobertura de la hora (T11). |
 | `calidad.hampel_k` | 3 | justificado | Valor habitual del filtro de Hampel; con la variante usada, 0,4 % de falsas alarmas simuladas (docs/procedimiento_depuracion.md, regla 13, y docstring de clean.marcar_atipicos). |
 | `calidad.hampel_n_min` | 4 | justificado | Con 4 horas por grupo se detecta un pico de 5 σ el 84 % de las veces en simulación (docstring de clean.marcar_atipicos). |
 | `calidad.excluir_atipicos` | False | justificado | Puede haber picos reales; los atípicos encontrados caen en transiciones del horario (reports/calidad_dataset.md). |
-| `suficiencia.obs_min_por_franja` | 4 | por justificar | — |
+| `suficiencia.obs_min_por_franja` | 4 | convención del protocolo | Decisión de diseño: mínimo de observaciones por franja para pasar de hora × tipo de día a hora de la semana; igual a calidad.hampel_n_min. |
 | `validacion.esquema` | origen_movil | justificado | Series temporales: cada pliegue entrena solo con días anteriores al de prueba (reports/matriz_modelos.md). |
-| `validacion.ventana_inicial_dias` | 7 | por justificar | — |
-| `validacion.horizonte_dias` | 1 | por justificar | — |
-| `seleccion.tolerancia_cvrmse_pp` | 2 | por justificar | — |
+| `validacion.ventana_inicial_dias` | 5 | convención del protocolo | Decisión de diseño: con el entrenamiento del ensayo (11 días) deja 6 pliegues, por encima de disparadores.pliegues_min_sigma, y el primer entrenamiento ya contiene los dos tipos de día (sábado y domingo, y tres laborables). |
+| `validacion.horizonte_dias` | 1 | convención del protocolo | Decisión de diseño: el sistema evalúa el desempeño día a día (día operativo). |
+| `seleccion.tolerancia_cvrmse_pp` | 2 | convención del protocolo | Decisión de diseño (parsimonia): un modelo más complejo solo se prefiere si mejora el CV(RMSE) de prueba en más de 2 puntos. |
 | `seleccion.orden_complejidad` | [M0, M1, M2] | justificado | M2 no tiene un número de parámetros comparable; el orden reemplaza a p (reports/seleccion_modelo.md). |
 | `seleccion.regla_clima.exigir_significancia` | True | justificado | Criterio de significancia de ISO 50006 y del Anexo de la Circular 088 de 2023 (reports/variables.md, reports/seleccion_modelo.md). |
 | `seleccion.regla_clima.modelos_con_clima` | [M1, M2] | justificado | M1 y M2 usan temp_c y punto_rocio_c (reports/seleccion_modelo.md). |
 | `linea_base.entrenamiento_inicio` | 2026-11-07 | justificado | Igual a datos.inicio, primer día completo (reports/calidad_dataset.md). |
 | `linea_base.entrenamiento_fin` | 2026-11-11 | tentativo | Fijado para tener un periodo de reporte; se ajusta en el ensayo (docs/ensayo_21nov.md). |
-| `linea_base.umbral_sigma` | 3 | por justificar | — |
-| `disparadores.cusum_k_sigma` | 0.5 | tentativo | Evidencia provisional en reports/deteccion.csv, con sigma estimada dentro de muestra (subestimada). |
-| `disparadores.cusum_h_sigma` | 5 | tentativo | Ídem. |
-| `disparadores.ventana_dias` | 7 | por justificar | — |
-| `disparadores.cv_rmse_max_pct` | 30 | por justificar | — |
-| `disparadores.nmbe_max_pct` | 10 | por justificar | — |
-| `disparadores.frac_fuera_rango_max` | 0.2 | por justificar | — |
-| `disparadores.revision_programada_dias` | 14 | por justificar | — |
+| `linea_base.umbral_sigma` | 3 | justificado | Límites de control de 3σ de Shewhart (Montgomery, 2020). Los residuos horarios están autocorrelacionados, así que la banda es una señal de revisión y no una prueba estadística. |
+| `disparadores.cusum_k_sigma` | 0.5 | justificado | CUSUM tabular con k = 0,5σ, recomendado para detectar un cambio de 1σ (Montgomery, 2020). Se aplica a la desviación diaria para reducir la autocorrelación; la prueba de detección (reports/deteccion.csv) verifica su desempeño con los residuos reales. |
+| `disparadores.cusum_h_sigma` | 5 | justificado | h = 5σ con k = 0,5σ: ARL₀ ≈ 465 observaciones sin cambio y ≈ 10 para un cambio de 1σ, con observaciones independientes (Montgomery, 2020). |
+| `disparadores.ventana_dias` | 7 | convención del protocolo | Decisión de diseño: un ciclo semanal completo para la verificación móvil del ajuste. |
+| `disparadores.cv_rmse_max_pct` | 30 | justificado | Criterio de ASHRAE Guideline 14 para modelos calibrados con datos horarios: CV(RMSE) ≤ 30 % (ASHRAE, 2014). |
+| `disparadores.nmbe_max_pct` | 10 | justificado | Criterio de ASHRAE Guideline 14 para datos horarios: NMBE dentro de ±10 % (ASHRAE, 2014). |
+| `disparadores.frac_fuera_rango_max` | 0.2 | convención del protocolo | Decisión de diseño: fracción de horas del reporte fuera del rango de aplicabilidad que dispara la revisión. |
+| `disparadores.revision_programada_dias` | 14 | convención del protocolo | Decisión de diseño: dos ciclos semanales completos de datos utilizables. |
 | `disparadores.horas_min_dia` | 20 | justificado | Justificación en reports/umbrales_calidad.md. |
-| `disparadores.pliegues_min_sigma` | 5 | por justificar | — |
-| `deteccion.magnitudes_pct` | [5, 10, 20] | por justificar | — |
-| `deteccion.dia_escalon` | 3 | por justificar | — |
-| `deteccion.dias_simulados` | 14 | por justificar | — |
-| `deteccion.repeticiones` | 500 | por justificar | — |
-| `exploratorio.percentil_carga_base` | 5 | por justificar | — |
+| `disparadores.pliegues_min_sigma` | 5 | convención del protocolo | Decisión de diseño: pliegues mínimos para estimar σ fuera de muestra; con menos, σ sale del entrenamiento y el informe avisa que está subestimada. |
+| `deteccion.magnitudes_pct` | [5, 10, 20] | convención del protocolo | Decisión de diseño: escalones simulados de 5, 10 y 20 % de la energía diaria media del entrenamiento (T39). |
+| `deteccion.dia_escalon` | 3 | convención del protocolo | Decisión de diseño de la simulación (T39). |
+| `deteccion.dias_simulados` | 14 | convención del protocolo | Decisión de diseño: dos semanas simuladas, igual que la revisión programada (T39). |
+| `deteccion.repeticiones` | 500 | convención del protocolo | Decisión de diseño: repeticiones del remuestreo (T39), con semilla fija. |
+| `exploratorio.percentil_carga_base` | 5 | convención del protocolo | Decisión de diseño: la carga base es el percentil 5 de la potencia media horaria del día, menos sensible que el mínimo a una hora anómala. |
 | `exploratorio.alfa` | 0.05 | justificado | Criterio de significancia de ISO 50006 y del Anexo de la Circular 088 de 2023 (reports/variables.md). |
-| `exploratorio.r2_max_identificable` | 0.8 | por justificar | — |
-| `potencia.potencia_estadistica` | 0.8 | por justificar | — |
-| `potencia.fecha_corte` | 2026-12-10 | por justificar | — |
+| `exploratorio.r2_max_identificable` | 0.8 | convención del protocolo | Decisión de diseño: si la hora explica más del 80 % de la temperatura, sus efectos no se separan con los datos disponibles. |
+| `potencia.potencia_estadistica` | 0.8 | justificado | Potencia convencional de 0,80 (Cohen, 1988). |
+| `potencia.fecha_corte` | 2026-12-10 | justificado | Plazo del análisis definitivo del OE3 (docs/ensayo_21nov.md). |
 | `clima.fuente` | open-meteo | justificado | Descargas de Open-Meteo registradas en data/raw/MANIFEST.csv (T07). |
 | `clima.zona_horaria_descarga` | GMT | justificado | Mismo formato que la descarga manual; los datos se guardan en UTC (docs/procedimiento_depuracion.md, regla 14). |
 | `clima.inicio` | 2026-11-06 | justificado | Primer día con datos del medidor, 6 nov (reports/calidad_dataset.md). |
 | `clima.variables` | [temperature_2m, relative_humidity_2m, apparent_temperature, dew_point_2m] | justificado | Las cuatro variables de la descarga manual; solo temp_c y punto_rocio_c son candidatas (reports/variables.md). |
 
-**Por justificar (21):** `calidad.distancia_max_frontera_min`, `calidad.factor_cobertura_intervalo`, `suficiencia.obs_min_por_franja`, `validacion.ventana_inicial_dias`, `validacion.horizonte_dias`, `seleccion.tolerancia_cvrmse_pp`, `linea_base.umbral_sigma`, `disparadores.ventana_dias`, `disparadores.cv_rmse_max_pct`, `disparadores.nmbe_max_pct`, `disparadores.frac_fuera_rango_max`, `disparadores.revision_programada_dias`, `disparadores.pliegues_min_sigma`, `deteccion.magnitudes_pct`, `deteccion.dia_escalon`, `deteccion.dias_simulados`, `deteccion.repeticiones`, `exploratorio.percentil_carga_base`, `exploratorio.r2_max_identificable`, `potencia.potencia_estadistica`, `potencia.fecha_corte`.
+**Por justificar (0):** ninguno.
+
+## 14. Referencias
+
+- ASHRAE (2014). Guideline 14-2014: Measurement of Energy, Demand, and Water Savings. ASHRAE. Criterios para modelos calibrados con datos horarios: NMBE dentro de ±10 % y CV(RMSE) ≤ 30 %. El anteproyecto cita la edición de 2023: verificar si los criterios cambiaron antes de citarla.
+- Montgomery, D. C. (2020). Introduction to Statistical Quality Control (8.ª ed.). Wiley. CUSUM tabular con k = 0,5σ y h = 4σ o 5σ para detectar un cambio de 1σ (con h = 5σ, ARL₀ ≈ 465 y ≈ 10 observaciones para un cambio de 1σ, con observaciones independientes); límites de control de 3σ de Shewhart.
+- Cohen, J. (1988). Statistical Power Analysis for the Behavioral Sciences (2.ª ed.). Lawrence Erlbaum. Potencia estadística convencional de 0,80.
+- UPME (2023). Anexo de la Circular 088 de 2023: metodología para la línea base de consumo y el ahorro estimado. Ajuste y actualización de la línea base (numeral 7.8); significancia de las variables relevantes.
+- ISO 50006:2014. Sistemas de gestión de la energía — Medición del desempeño energético utilizando líneas base de energía (LBE) e indicadores de desempeño energético (IDE). Versión consultada: NCh-ISO 50006:2015 (adopción chilena). El anteproyecto cita la edición de 2023.
+- ISO 50001:2018. Sistemas de gestión de la energía — Requisitos con orientación para su uso.

@@ -4,6 +4,10 @@ El texto fijo está aquí y los valores se leen de config.yaml cada vez, para qu
 quede desactualizado. La tabla de parámetros incluye TODAS las claves de config.yaml: las que no
 tienen una justificación registrada en JUSTIFICACIONES aparecen como "por justificar".
 
+Estados: "justificado" (con fuente escrita: un documento del repositorio o una referencia de
+REFERENCIAS), "tentativo" (evidencia parcial o valor provisional), "convención del protocolo"
+(decisión de diseño declarada como tal, sin respaldo bibliográfico) y "por justificar".
+
 Ejecutar ``uv run python -m oe3.protocolo``.
 """
 
@@ -12,6 +16,31 @@ from datetime import date
 from oe3.config import RAIZ, cargar_config
 
 JUSTIFICADO, TENTATIVO, POR_JUSTIFICAR = "justificado", "tentativo", "por justificar"
+CONVENCION = "convención del protocolo"
+ESTADOS = (JUSTIFICADO, TENTATIVO, CONVENCION, POR_JUSTIFICAR)
+
+# Fuentes citadas en las justificaciones (sección de referencias del protocolo).
+REFERENCIAS = [
+    ("ASHRAE (2014). Guideline 14-2014: Measurement of Energy, Demand, and Water Savings. "
+     "ASHRAE. Criterios para modelos calibrados con datos horarios: NMBE dentro de ±10 % y "
+     "CV(RMSE) ≤ 30 %. El anteproyecto cita la edición de 2023: verificar si los criterios "
+     "cambiaron antes de citarla."),
+    ("Montgomery, D. C. (2020). Introduction to Statistical Quality Control (8.ª ed.). Wiley. "
+     "CUSUM tabular con k = 0,5σ y h = 4σ o 5σ para detectar un cambio de 1σ (con h = 5σ, "
+     "ARL₀ ≈ 465 y ≈ 10 observaciones para un cambio de 1σ, con observaciones independientes); "
+     "límites de control de 3σ de Shewhart."),
+    ("Cohen, J. (1988). Statistical Power Analysis for the Behavioral Sciences (2.ª ed.). "
+     "Lawrence Erlbaum. Potencia estadística convencional de 0,80."),
+    ("UPME (2023). Anexo de la Circular 088 de 2023: metodología para la línea base de consumo "
+     "y el ahorro estimado. Ajuste y actualización de la línea base (numeral 7.8); "
+     "significancia de las variables relevantes."),
+    ("ISO 50006:2014. Sistemas de gestión de la energía — Medición del desempeño energético "
+     "utilizando líneas base de energía (LBE) e indicadores de desempeño energético (IDE). "
+     "Versión consultada: NCh-ISO 50006:2015 (adopción chilena). El anteproyecto cita la "
+     "edición de 2023."),
+    ("ISO 50001:2018. Sistemas de gestión de la energía — Requisitos con orientación para su "
+     "uso."),
+]
 
 # clave → (estado, justificación con su fuente). Solo justificaciones escritas en el
 # repositorio (docs/, reports/, README.md, CLAUDE.md, data/raw/MANIFEST.csv); si no la hay, la
@@ -78,9 +107,69 @@ JUSTIFICACIONES = {
                                         "(reports/calidad_dataset.md).")),
     "linea_base.entrenamiento_fin": (TENTATIVO, ("Fijado para tener un periodo de reporte; se "
                                      "ajusta en el ensayo (docs/ensayo_21nov.md).")),
-    "disparadores.cusum_k_sigma": (TENTATIVO, ("Evidencia provisional en reports/deteccion.csv, "
-                                   "con sigma estimada dentro de muestra (subestimada).")),
-    "disparadores.cusum_h_sigma": (TENTATIVO, "Ídem."),
+    "linea_base.umbral_sigma": (JUSTIFICADO, ("Límites de control de 3σ de Shewhart (Montgomery, "
+                                "2020). Los residuos horarios están autocorrelacionados, así que la "
+                                "banda es una señal de revisión y no una prueba estadística.")),
+    "disparadores.cusum_k_sigma": (JUSTIFICADO, ("CUSUM tabular con k = 0,5σ, recomendado para "
+                                   "detectar un cambio de 1σ (Montgomery, 2020). Se aplica a la "
+                                   "desviación diaria para reducir la autocorrelación; la prueba de "
+                                   "detección (reports/deteccion.csv) verifica su desempeño con "
+                                   "los residuos reales.")),
+    "disparadores.cusum_h_sigma": (JUSTIFICADO, ("h = 5σ con k = 0,5σ: ARL₀ ≈ 465 observaciones "
+                                   "sin cambio y ≈ 10 para un cambio de 1σ, con observaciones "
+                                   "independientes (Montgomery, 2020).")),
+    "disparadores.cv_rmse_max_pct": (JUSTIFICADO, ("Criterio de ASHRAE Guideline 14 para modelos "
+                                     "calibrados con datos horarios: CV(RMSE) ≤ 30 % (ASHRAE, "
+                                     "2014).")),
+    "disparadores.nmbe_max_pct": (JUSTIFICADO, ("Criterio de ASHRAE Guideline 14 para datos "
+                                  "horarios: NMBE dentro de ±10 % (ASHRAE, 2014).")),
+    "potencia.potencia_estadistica": (JUSTIFICADO, ("Potencia convencional de 0,80 (Cohen, "
+                                      "1988).")),
+    "potencia.fecha_corte": (JUSTIFICADO, ("Plazo del análisis definitivo del OE3 "
+                             "(docs/ensayo_21nov.md).")),
+    # Convenciones del protocolo: decisiones de diseño, declaradas como tales.
+    "calidad.distancia_max_frontera_min": (CONVENCION, ("Decisión de diseño: si no hay lectura a "
+                                           "menos de 5 min de una frontera horaria, la energía de "
+                                           "la hora se marca como reconstruida (T10).")),
+    "calidad.factor_cobertura_intervalo": (CONVENCION, ("Decisión de diseño: cada lectura cubre "
+                                           "hasta 1,5 veces su intervalo de muestreo al calcular "
+                                           "la cobertura de la hora (T11).")),
+    "suficiencia.obs_min_por_franja": (CONVENCION, ("Decisión de diseño: mínimo de observaciones "
+                                       "por franja para pasar de hora × tipo de día a hora de la "
+                                       "semana; igual a calidad.hampel_n_min.")),
+    "validacion.ventana_inicial_dias": (CONVENCION, ("Decisión de diseño: con el entrenamiento "
+                                        "del ensayo (11 días) deja 6 pliegues, por encima de "
+                                        "disparadores.pliegues_min_sigma, y el primer "
+                                        "entrenamiento ya contiene los dos tipos de día "
+                                        "(sábado y domingo, y tres laborables).")),
+    "validacion.horizonte_dias": (CONVENCION, ("Decisión de diseño: el sistema evalúa el "
+                                  "desempeño día a día (día operativo).")),
+    "seleccion.tolerancia_cvrmse_pp": (CONVENCION, ("Decisión de diseño (parsimonia): un modelo "
+                                       "más complejo solo se prefiere si mejora el CV(RMSE) de "
+                                       "prueba en más de 2 puntos.")),
+    "disparadores.ventana_dias": (CONVENCION, ("Decisión de diseño: un ciclo semanal completo "
+                                  "para la verificación móvil del ajuste.")),
+    "disparadores.frac_fuera_rango_max": (CONVENCION, ("Decisión de diseño: fracción de horas "
+                                          "del reporte fuera del rango de aplicabilidad que "
+                                          "dispara la revisión.")),
+    "disparadores.revision_programada_dias": (CONVENCION, ("Decisión de diseño: dos ciclos "
+                                              "semanales completos de datos utilizables.")),
+    "disparadores.pliegues_min_sigma": (CONVENCION, ("Decisión de diseño: pliegues mínimos para "
+                                        "estimar σ fuera de muestra; con menos, σ sale del "
+                                        "entrenamiento y el informe avisa que está subestimada.")),
+    "deteccion.magnitudes_pct": (CONVENCION, ("Decisión de diseño: escalones simulados de 5, 10 y "
+                                 "20 % de la energía diaria media del entrenamiento (T39).")),
+    "deteccion.dia_escalon": (CONVENCION, "Decisión de diseño de la simulación (T39)."),
+    "deteccion.dias_simulados": (CONVENCION, ("Decisión de diseño: dos semanas simuladas, igual "
+                                 "que la revisión programada (T39).")),
+    "deteccion.repeticiones": (CONVENCION, ("Decisión de diseño: repeticiones del remuestreo "
+                               "(T39), con semilla fija.")),
+    "exploratorio.percentil_carga_base": (CONVENCION, ("Decisión de diseño: la carga base es el "
+                                          "percentil 5 de la potencia media horaria del día, "
+                                          "menos sensible que el mínimo a una hora anómala.")),
+    "exploratorio.r2_max_identificable": (CONVENCION, ("Decisión de diseño: si la hora explica "
+                                          "más del 80 % de la temperatura, sus efectos no se "
+                                          "separan con los datos disponibles.")),
     "disparadores.horas_min_dia": (JUSTIFICADO, "Justificación en reports/umbrales_calidad.md."),
     "exploratorio.alfa": (JUSTIFICADO, ("Criterio de significancia de ISO 50006 y del Anexo de la "
                           "Circular 088 de 2023 (reports/variables.md).")),
@@ -128,6 +217,7 @@ def generar(cfg: dict) -> str:
     ex, su = cfg["exploratorio"], cfg["suficiencia"]
     filas = tabla_parametros(cfg)
     por_justificar = [f["clave"] for f in filas if f["estado"] == POR_JUSTIFICAR]
+    fin_sel = min(x for x in (d.get("fin"), lb.get("entrenamiento_fin")) if x is not None)
     franjas = "; ".join(f"{t}: {', '.join(f'{a}–{b}' for a, b in fr.values())}"
                         for t, fr in h.items())
 
@@ -200,7 +290,11 @@ def generar(cfg: dict) -> str:
         "",
         (f"Validación por origen móvil ({v['esquema']}) por día operativo: entrenamiento con todos "
         f"los días anteriores (al menos {v['ventana_inicial_dias']}), prueba con los "
-        f"{v['horizonte_dias']} días siguientes; solo horas utilizables. Suficiencia "
+        f"{v['horizonte_dias']} días siguientes; solo horas utilizables. **La validación, la "
+        "suficiencia, la regla del clima, la selección del modelo y la σ del CUSUM usan solo los "
+        f"días hasta {fin_sel}** (el menor entre `datos.fin` y "
+        "`linea_base.entrenamiento_fin`): los días del periodo de reporte no intervienen. "
+        "Suficiencia "
         "(`reports/suficiencia.md`): días utilizables por tipo, completitud, pliegues posibles, "
         "cobertura del rango de temperatura y franjas con al menos "
         f"{su['obs_min_por_franja']} observaciones (para pasar de hora × tipo de día a hora de la "
@@ -300,7 +394,8 @@ def generar(cfg: dict) -> str:
         "## 13. Parámetros de config.yaml",
         "",
         ("Estado: **justificado** (hay una justificación escrita, citada), **tentativo** (evidencia "
-        "parcial o valor provisional) o **por justificar** (sin justificación escrita)."),
+        "parcial o valor provisional), **convención del protocolo** (decisión de diseño declarada "
+        "como tal, sin respaldo bibliográfico) o **por justificar** (sin justificación escrita)."),
         "",
         "| parámetro | valor | estado | justificación |",
         "|---|---|---|---|",
@@ -309,6 +404,10 @@ def generar(cfg: dict) -> str:
         "",
         f"**Por justificar ({len(por_justificar)}):** "
         + (", ".join(f"`{k}`" for k in por_justificar) if por_justificar else "ninguno") + ".",
+        "",
+        "## 14. Referencias",
+        "",
+        *[f"- {r}" for r in REFERENCIAS],
     ]
     return "\n".join(lineas) + "\n"
 
@@ -319,8 +418,7 @@ def main():
     salida = RAIZ / "docs" / "protocolo.md"
     salida.write_text(md, encoding="utf-8")
     filas = tabla_parametros(cfg)
-    cuenta = {e: sum(f["estado"] == e for f in filas)
-              for e in (JUSTIFICADO, TENTATIVO, POR_JUSTIFICAR)}
+    cuenta = {e: sum(f["estado"] == e for f in filas) for e in ESTADOS}
     print(f"Protocolo: {salida} ({len(filas)} parámetros: "
           + ", ".join(f"{n} {e}" for e, n in cuenta.items()) + ")")
     return md

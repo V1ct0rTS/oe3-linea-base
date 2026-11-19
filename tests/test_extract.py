@@ -58,3 +58,66 @@ def test_leer_crudos_verifica_el_hash(tmp_path):
         extract.leer_crudos(cfg)
     cfg = _cfg_con_crudos(tmp_path, extract.sha256(tmp_path / "exp.csv"))
     assert len(extract.leer_crudos(cfg)) == 3
+
+
+# --------------------------------------------- exportación del 19 nov: marcas como texto local
+
+COLUMNAS_TEXTO = ["measured_at", "received_at", "meter_id", "phase_a_total_active_energy_wh",
+                  "source_message_id", "extra_values"]
+FILAS_TEXTO = [
+    ["2026-11-19 12:08:52", "2026-11-19 12:08:53", 1, 1599700, "m-2",
+     '{"uptime_s":30,"sampling_interval_ms":2000}'],
+    ["2026-11-19 12:08:50", "2026-11-19 12:09:09", 1, 1599690, "m-1",
+     '{"uptime_s":28,"sampling_interval_ms":2000}'],
+]
+
+
+def _escribir_texto(ruta, filas=FILAS_TEXTO):
+    lineas = [",".join(COLUMNAS_TEXTO)]
+    for f in filas:
+        lineas.append(",".join([*(str(v) for v in f[:-1]), '"' + f[-1].replace('"', '""') + '"']))
+    ruta.write_text("\n".join(lineas) + "\n", encoding="utf-8")
+    return ruta
+
+
+def test_marcas_como_texto_local_se_pasan_a_utc(tmp_path):
+    df = extract.leer_exportacion_grafana(_escribir_texto(tmp_path / "x.csv"), "America/Bogota")
+    assert str(df.index.tz) == "UTC" and df.index.is_monotonic_increasing
+    assert df.index[0] == pd.Timestamp("2026-11-19 17:08:50", tz="UTC")  # Bogotá = UTC − 5
+    assert df["received_at"].iloc[0] == pd.Timestamp("2026-11-19 17:09:09", tz="UTC")
+    assert df["sampling_interval_ms"].tolist() == [2000, 2000]
+    assert df["source_message_id"].tolist() == ["m-1", "m-2"]
+
+
+def test_marcas_como_texto_sin_zona_exigen_la_zona(tmp_path):
+    with pytest.raises(ValueError, match="sin zona"):
+        extract.leer_exportacion_grafana(_escribir_texto(tmp_path / "x.csv"))
+
+
+def test_marcas_como_texto_con_zona_se_respetan():
+    serie = pd.Series(["2026-11-19T17:08:50Z", "2026-11-19T12:08:52.500-05:00"])
+    utc = extract.marcas_utc(serie, "Asia/Tokyo")  # la zona no se usa: el texto ya la trae
+    assert utc.tolist() == [pd.Timestamp("2026-11-19 17:08:50", tz="UTC"),
+                            pd.Timestamp("2026-11-19 17:08:52.5", tz="UTC")]
+
+
+def test_marcas_en_milisegundos_no_dependen_de_la_zona():
+    utc = extract.marcas_utc(pd.Series([1794003242916]), "America/Bogota")
+    assert utc.iloc[0] == pd.Timestamp("2026-11-06 22:14:02.916", tz="UTC")
+
+
+def test_sin_extra_values_las_columnas_del_equipo_quedan_vacias(tmp_path):
+    ruta = tmp_path / "x.csv"
+    ruta.write_text("measured_at,meter_id\n1794003252916,1\n", encoding="utf-8")
+    df = extract.leer_exportacion_grafana(ruta)
+    assert df["uptime_s"].isna().all() and df["sampling_interval_ms"].isna().all()
+
+
+def test_leer_crudos_usa_la_zona_del_sitio(tmp_path):
+    _escribir_texto(tmp_path / "exp.csv")
+    (tmp_path / "MANIFEST.csv").write_text(
+        "archivo,sha256,origen,fecha_extraccion,filas,notas\n"
+        f"exp.csv,{extract.sha256(tmp_path / 'exp.csv')},grafana-export,2026-11-19,2,\n",
+        encoding="utf-8")
+    cfg = {"datos": {"crudos": str(tmp_path)}, "sitio": {"zona_horaria": "America/Bogota"}}
+    assert extract.leer_crudos(cfg).index[-1] == pd.Timestamp("2026-11-19 17:08:52", tz="UTC")

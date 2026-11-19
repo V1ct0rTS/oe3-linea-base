@@ -247,7 +247,8 @@ def tabla_variables(df: pd.DataFrame, por_tipo: pd.DataFrame, r2_hora: float, vi
     return pd.DataFrame(filas, columns=["variable", "hipótesis física", "evidencia", "decisión"])
 
 
-def variables_md(tabla: pd.DataFrame, dias: int, completos: int, alfa: float) -> str:
+def variables_md(tabla: pd.DataFrame, dias: int, completos: int, alfa: float,
+                 fin_seleccion=None) -> str:
     def celda(t):
         return str(t).replace("|", "/")
 
@@ -257,7 +258,10 @@ def variables_md(tabla: pd.DataFrame, dias: int, completos: int, alfa: float) ->
         "Generado por `uv run python -m oe3.exploratorio`.",
         "",
         (f"> **Decisiones provisionales**: hay {dias} días operativos de datos ({completos} "
-        f"completos). Significancia α = {alfa} (ISO 50006; Anexo de la Circular 088 de 2023): "
+        "completos)"
+        + (f" en el periodo de selección, hasta el {fin_seleccion}; el periodo de reporte de la "
+           "línea base no interviene" if fin_seleccion is not None else "")
+        + f". Significancia α = {alfa} (ISO 50006; Anexo de la Circular 088 de 2023): "
         "una variable es significativa si lo es con errores de OLS y también con errores robustos a la "
         "autocorrelación (HAC)."),
         "",
@@ -402,17 +406,27 @@ def _figuras(df, est, carpeta):
 def ejecutar(df: pd.DataFrame, cfg: dict, carpeta_figuras, corr_hr=None) -> dict:
     """Todo el análisis exploratorio. Devuelve un dict con las tablas, los indicadores, el
     Markdown de variables y las rutas de las figuras."""
+    from oe3.evaluate import fin_seleccion, periodo_seleccion
+
     por_dia, por_tipo = descriptores(df, cfg)
     est = estructura_temporal(df)
-    u = utilizables(df)
+    # La selección de variables forma parte de la selección del modelo: solo ve los días hasta
+    # fin_seleccion (nunca el periodo de reporte de la línea base). Los descriptores y las
+    # figuras sí cubren todo el dataset.
+    sel = periodo_seleccion(df, cfg)
+    por_dia_sel, por_tipo_sel = descriptores(sel, cfg)
+    u = utilizables(sel)
     r2 = r2_hora_temperatura(u)
     vif = vif_clima(u[u["ventana_aires"].astype(bool)])
-    efecto = efecto_clima(df, cfg)
-    tabla = tabla_variables(df, por_tipo, r2, vif, efecto, corr_hr, cfg)
-    dias = df["dia_operativo"].nunique()
+    efecto = efecto_clima(sel, cfg)
+    tabla = tabla_variables(sel, por_tipo_sel, r2, vif, efecto, corr_hr, cfg)
+    dias = sel["dia_operativo"].nunique()
+    fin = fin_seleccion(cfg)
     return {"por_dia": por_dia, "por_tipo": por_tipo, "estructura": est, "r2_hora_temp": r2,
             "vif": vif, "efecto_clima": efecto, "variables": tabla,
-            "variables_md": variables_md(tabla, dias, len(por_dia), cfg["exploratorio"]["alfa"]),
+            "variables_md": variables_md(tabla, dias, len(por_dia_sel),
+                                         cfg["exploratorio"]["alfa"],
+                                         None if fin is None else fin.date()),
             "dias": dias, "alfa": cfg["exploratorio"]["alfa"],
             "figuras": _figuras(df, est, carpeta_figuras)}
 
