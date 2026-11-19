@@ -19,7 +19,9 @@ def cfg():
                          "cv_rmse_max_pct": 30, "nmbe_max_pct": 10, "frac_fuera_rango_max": 0.2,
                          "revision_programada_dias": 14, "horas_min_dia": 20,
                          "pliegues_min_sigma": 5}
-    c["seleccion"] = {"tolerancia_cvrmse_pp": 2}
+    c["seleccion"] = {"tolerancia_cvrmse_pp": 2, "orden_complejidad": ["M0", "M1", "M2"]}
+    # desde la sesión 14, proponer repite la validación por origen móvil
+    c["validacion"] = {"ventana_inicial_dias": 3, "horizonte_dias": 1}
     return c
 
 
@@ -140,8 +142,9 @@ def test_candidata_se_rechaza_si_su_cv_es_peor(tmp_path, monkeypatch):
     csv, carpeta = tmp_path / "v.csv", tmp_path / "m"
     registry.obtener_vigente(c, df, csv=csv, carpeta=carpeta)
     monkeypatch.setitem(evaluate.MODELOS, "M0", lambda train: ModeloMalo())
+    # solo M0 habilitado: la prueba es sobre la regla de comparación, no sobre la selección
     r = registry.proponer_actualizacion(c, "2026-11-15", "x", df=df, eventos=SIN_EVENTOS,
-                                        csv=csv, carpeta=carpeta)
+                                        csv=csv, carpeta=carpeta, modelos=["M0"])
     assert r["decision"] == "rechazada" and "peor" in r["razon"]
 
 

@@ -28,6 +28,15 @@ Todos los comandos se ejecutan desde la raíz del repositorio (`C:\PROYECTOS\oe3
   y entrenamiento hasta el 17 nov, los días 18–21 (reporte) no intervienen. Con
   `validacion.ventana_inicial_dias: 5` salen **6 pliegues** (pruebas del 12 al 17 nov), por
   encima de `disparadores.pliegues_min_sigma` = 5, así que σ sale fuera de muestra.
+- **Modelos (sesión 13).** Compiten M0 (perfil hora × tipo de día), M1 (M0 más un efecto
+  constante por día de la semana, con suma cero dentro de cada tipo) y M2 (gradient boosting
+  con hora, día de la semana y ventana de los aires). MC, el modelo con clima, nunca entra en la
+  selección; solo reproduce la evaluación del clima.
+- **Matriz con metadatos (sesión 14).** `reports/matriz_modelos.csv` guarda con qué se evaluó:
+  fin del periodo de selección, modelos habilitados, `usar_clima`, ventana inicial, horizonte,
+  huella del dataset y commit. Si `config.yaml` o el dataset cambian después de generarla, el
+  flujo se **detiene** con un error (`MatrizIncompatible`) en lugar de usarla; se resuelve
+  regenerándola con el flujo completo (`uv run python -m oe3`).
 - **Plazo.** La recolección continúa después del ensayo; el análisis definitivo tiene como fecha
   de corte el **10 dic 2026** (`potencia.fecha_corte`).
 
@@ -83,8 +92,8 @@ Todos los comandos se ejecutan desde la raíz del repositorio (`C:\PROYECTOS\oe3
 
 **Desde la sesión 12 este paso es opcional.** La línea base excluye el clima
 (`modelos.usar_clima: false` en `config.yaml`; la decisión y su evidencia están en la sección 3
-de `docs/protocolo.md`): los candidatos son M0 y M2 solo con calendario y horario, sin control
-de rango ni disparador del clima. El flujo corre sin una descarga nueva, e incluso sin ningún
+de `docs/protocolo.md`): los candidatos M0, M1 y M2 usan solo calendario y horario (MC, el
+modelo con clima, nunca entra en la selección), sin control de rango ni disparador del clima. El flujo corre sin una descarga nueva, e incluso sin ningún
 archivo de clima en `data/external`; en ese caso `reports/calidad_dataset.md` avisa de las horas
 sin clima y solo la evidencia del análisis exploratorio (`reports/variables.md`: significancia
 e identificabilidad del clima) queda con menos días. Haga la descarga si quiere esa evidencia
@@ -105,13 +114,23 @@ descarga registrada más reciente que cubra el dataset y lo indica en
 
 ## 3. Ajuste de periodos en `config.yaml`
 
+`linea_base.entrenamiento_fin` ya está en `2026-11-17` (desde la sesión 12, para que los
+reportes de main respaldaran la decisión sobre el clima). Lo único que cambia es `datos.fin`,
+que hoy está en `2026-11-19` (la exportación del 19 nov):
+
 ```yaml
+datos:
+  fin: 2026-11-21                   # corte del pre-análisis (T42)
 linea_base:
   entrenamiento_inicio: 2026-11-07
   entrenamiento_fin: 2026-11-17     # el reporte empieza el 18 nov
 ```
 
-`datos.fin` queda en `2026-11-21`. No cambie otros valores durante el ensayo. Compruebe:
+No cambie otros valores durante el ensayo. Como `datos.fin` cambia, la matriz que hay en
+`reports/` deja de corresponder a la configuración: es lo esperado, el paso 5 la regenera (si
+ejecuta un módulo suelto antes, por ejemplo `oe3.suficiencia`, se detendrá con
+`MatrizIncompatible`). Mientras `config.yaml` no esté confirmado en Git, el commit de los
+metadatos aparece con `+cambios`. Compruebe:
 
 ```
 uv run pytest tests/test_config.py
@@ -119,8 +138,9 @@ uv run pytest tests/test_config.py
 
 ## 4. Reinicio del registro de versiones
 
-Archiva la v1 actual (entrenada del 7 al 11 nov) para que el flujo cree una v1 nueva con el
-periodo del paso 3. Pide escribir `si`:
+Archiva la v1 actual (entrenada del 7 al 17 nov con la exportación del 19 nov) para que el
+flujo cree una v1 nueva con el mismo periodo y la exportación nueva (los eventos y las horas
+utilizables pueden cambiar). Pide escribir `si`:
 
 ```
 uv run python -m oe3.registry reiniciar --motivo "Ensayo del 21 nov: entrenamiento 7-17 nov, reporte 18-21 nov"
@@ -133,7 +153,10 @@ uv run python -m oe3
 ```
 
 Debe terminar con la ruta del informe (`reports/informe_preanalisis.html`) y el protocolo
-(`docs/protocolo.md`) regenerados.
+(`docs/protocolo.md`) regenerados. El paso 2 del flujo regenera `reports/matriz_modelos.csv` con
+sus metadatos, y los pasos siguientes la verifican antes de usarla. Si el flujo se detiene con
+`MatrizIncompatible`, lea el mensaje (dice qué metadato difiere) y vuelva a ejecutar el flujo
+completo; no edite la matriz a mano.
 
 ## 6. Revisión del informe
 
@@ -163,17 +186,23 @@ el de versiones quedan fijos: cualquier cambio posterior es una versión nueva d
   son razonables; los huecos nuevos están en `eventos.csv`. El aviso de "horas sin clima" no
   bloquea (la línea base no usa clima); si hizo la descarga del paso 2, "Clima tomado de …" es
   la descarga nueva.
-- [ ] **Suficiencia:** días utilizables por tipo hasta el 17 nov (debe haber finde y el festivo
-  del 16), número de pliegues (6 si no se pierden días) y modelos admitidos.
-- [ ] **Matriz y selección:** número de pliegues, candidatos M0 y M2 (sin M1), modelo elegido y
-  explicación (debe decir que la línea base excluye el clima); diagnóstico de residuos (rho1,
-  DW) y curva de aprendizaje.
+- [ ] **Suficiencia:** días utilizables por tipo y por día de la semana hasta el 17 nov (debe
+  haber finde, y el festivo del 16 cuenta como domingo), número de pliegues (6 si no se pierden
+  días) y modelos admitidos (M0, M1 y M2).
+- [ ] **Matriz y selección:** número de pliegues, candidatos M0, M1 y M2 (MC no aparece), modelo
+  elegido y explicación (debe decir que la línea base excluye el clima); diagnóstico de residuos
+  (rho1, DW) y curva de aprendizaje.
+- [ ] **Metadatos de la matriz:** la sección "Metadatos" de `reports/matriz_modelos.md` dice fin
+  del periodo de selección 2026-11-17, modelos M0,M1,M2, usar_clima false, ventana inicial 5 y
+  horizonte 1.
+- [ ] **Día de la semana:** el informe (Descriptores) muestra la energía diaria por día de la
+  semana y su diferencia con el promedio de su tipo.
 - [ ] **Clima como evidencia:** `reports/variables.md` sigue mostrando la significancia y la
   identificabilidad de temp_c y punto_rocio_c; el disparador "fuera de rango" aparece como
   desactivado.
 - [ ] **Versión:** `reports/versiones_lb.csv` tiene una v1 nueva, vigente, con entrenamiento
-  2026-11-07 a 2026-11-17, el modelo seleccionado y el origen de sigma; el registro anterior
-  está en `reports/archivo/`.
+  2026-11-07 a 2026-11-17, el modelo seleccionado, el origen de sigma y `matriz_seleccion` =
+  `reports/matriz_modelos.csv`; el registro anterior está en `reports/archivo/`.
 - [ ] **Línea base:** el periodo de reporte va del 18 al 21 nov (96 horas si los cuatro días
   están completos); horas sin predicción = 0; banda y CUSUM.
 - [ ] **Disparadores:** alertas y episodios; si hay un episodio abierto, investigue la causa
@@ -183,3 +212,19 @@ el de versiones quedan fijos: cualquier cambio posterior es una versión nueva d
   parámetros "por justificar" y decida si se justifican antes de etiquetar o se declaran como
   limitación.
 - [ ] **Pruebas:** `uv run pytest` y `uv run ruff check src tests` sin errores.
+
+## 9. Después del ensayo: proponer una versión nueva
+
+Con más días de datos, una versión nueva solo entra con:
+
+```
+uv run python -m oe3.registry proponer --hasta AAAA-MM-DD --motivo "texto" --simular
+uv run python -m oe3.registry proponer --hasta AAAA-MM-DD --motivo "texto"
+```
+
+`proponer` repite la validación por origen móvil de M0, M1 y M2 con los días hasta la fecha
+indicada (misma ventana inicial, mismo horizonte y misma rejilla de M2), elige el modelo con esa
+matriz y la guarda como `reports/matriz_modelos_hasta_<fecha>.csv`, con sus metadatos;
+`reports/matriz_modelos.csv` (la del ensayo) no se lee ni se modifica. Después entrena la
+candidata y la compara con la vigente en los días añadidos. La versión candidata registra en
+`matriz_seleccion` qué matriz se usó. Con `--simular` no escribe nada.

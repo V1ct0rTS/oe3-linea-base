@@ -572,7 +572,7 @@ def main(lb=None, info=None):
     salida = generar_informe(
         reportes / "informe_preanalisis.html", cfg=cfg,
         calidad_md=(reportes / "calidad_dataset.md").read_text(encoding="utf-8"),
-        matriz=pd.read_csv(reportes / "matriz_modelos.csv"),
+        matriz=evaluate.leer_matriz(cfg),
         matriz_md=(reportes / "matriz_modelos.md").read_text(encoding="utf-8"),
         seleccion_md=(reportes / "seleccion_modelo.md").read_text(encoding="utf-8"),
         lb=lb, info=info, enpi=tabla_enpi, figuras=rutas, disparadores=disp, deteccion=det,

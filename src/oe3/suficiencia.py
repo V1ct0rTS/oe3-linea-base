@@ -177,10 +177,11 @@ def informe_suficiencia(r: dict) -> str:
 def main():
     cfg = cargar_config()
     df = pd.read_parquet(ruta_datos(cfg, "procesados") / "dataset_horario.parquet")
-    ruta = RAIZ / "reports" / "matriz_modelos.csv"
+    from oe3.evaluate import RUTA_MATRIZ, leer_matriz
+
     clima = None
-    if ruta.exists():
-        m = pd.read_csv(ruta)
+    if RUTA_MATRIZ.exists():
+        m = leer_matriz(cfg, df)  # se detiene si no corresponde a la configuración y el dataset
         if "clima_significativo" in m:
             clima = bool(m["clima_significativo"].iloc[0])
     r = evaluar_suficiencia(df, cfg, clima)

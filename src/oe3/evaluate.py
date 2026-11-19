@@ -9,13 +9,21 @@ validacion.horizonte_dias días siguientes; el origen avanza horizonte_dias, de 
 no se solapan. Solo las filas con usar_entrenamiento = True entran al entrenamiento y a las
 métricas.
 
+Cada matriz se guarda con sus metadatos (columnas ``meta_*``): fin del periodo de selección,
+modelos habilitados, usar_clima, ventana inicial, horizonte, huella del dataset y commit. Quien
+la usa la lee con ``leer_matriz``, que se detiene con ``MatrizIncompatible`` si no coincide con
+la configuración y el dataset actuales o si no tiene metadatos.
+
 Ejecutar ``uv run python -m oe3.evaluate [--ventana-inicial N]``.
 """
 
 import argparse
+import hashlib
 import inspect
+import subprocess
 import warnings
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -435,6 +443,118 @@ def informe_seleccion(modelo: str, explicacion: str, cfg: dict) -> str:
     ])
 
 
+# ---------------------------------------------------------------------- metadatos de la matriz
+
+RUTA_MATRIZ = RAIZ / "reports" / "matriz_modelos.csv"
+# Metadatos que deben coincidir con la configuración y el dataset actuales; el commit solo se
+# registra (trazabilidad), porque cambiar el código sin cambiar la matriz es habitual.
+META_VERIFICADOS = ["meta_fin_seleccion", "meta_modelos", "meta_usar_clima",
+                    "meta_ventana_inicial_dias", "meta_horizonte_dias", "meta_huella_dataset"]
+META = META_VERIFICADOS + ["meta_commit"]
+
+
+class MatrizIncompatible(RuntimeError):
+    """La matriz no corresponde a la configuración y el dataset actuales (o no tiene
+    metadatos): usarla daría una selección que no es la de este análisis."""
+
+
+def huella_dataset(df: pd.DataFrame) -> str:
+    """sha256 del contenido del dataset (no del archivo: el Parquet puede cambiar de bytes entre
+    versiones de pyarrow sin que cambien los datos)."""
+    texto = df.to_csv(float_format="%.10g", date_format="%Y-%m-%dT%H:%M:%S%z")
+    return hashlib.sha256(texto.encode("utf-8")).hexdigest()
+
+
+def commit_actual() -> str:
+    """Commit de Git del código (con "+cambios" si hay cambios sin confirmar), o "desconocido"."""
+    try:
+        sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=RAIZ, check=True,
+                             capture_output=True, text=True).stdout.strip()
+        sucio = subprocess.run(["git", "status", "--porcelain", "--", "src", "config.yaml"],
+                               cwd=RAIZ, check=True, capture_output=True, text=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return "desconocido"
+    return sha + ("+cambios" if sucio.strip() else "")
+
+
+def metadatos_matriz(df: pd.DataFrame, cfg: dict, ventana_inicial_dias=None,
+                     modelos=None) -> dict:
+    """Metadatos de una matriz evaluada con ``df`` y ``cfg`` (todos como texto). ``modelos`` son
+    los evaluados si no son los habilitados (solo en pruebas)."""
+    fin = fin_seleccion(cfg)
+    val = cfg["validacion"]
+    return {
+        "meta_fin_seleccion": "" if fin is None else str(fin.date()),
+        "meta_modelos": ",".join(modelos_candidatos(cfg) if modelos is None else modelos),
+        "meta_usar_clima": str(usar_clima(cfg)).lower(),
+        "meta_ventana_inicial_dias": str(val["ventana_inicial_dias"] if ventana_inicial_dias is None
+                                         else ventana_inicial_dias),
+        "meta_horizonte_dias": str(val["horizonte_dias"]),
+        "meta_huella_dataset": huella_dataset(df),
+        "meta_commit": commit_actual(),
+    }
+
+
+def anotar_metadatos(matriz: pd.DataFrame, df: pd.DataFrame, cfg: dict,
+                     ventana_inicial_dias=None, modelos=None) -> pd.DataFrame:
+    return matriz.assign(**metadatos_matriz(df, cfg, ventana_inicial_dias, modelos))
+
+
+def _texto(valor) -> str:
+    if pd.isna(valor):
+        return ""
+    return str(valor).strip().lower()
+
+
+def verificar_matriz(matriz: pd.DataFrame, df: pd.DataFrame, cfg: dict, origen="la matriz"):
+    """Se detiene (MatrizIncompatible) si ``matriz`` no tiene metadatos o si no coinciden con
+    ``df`` y ``cfg``. El mensaje dice qué difiere y cómo regenerarla."""
+    regenerar = ("Regenérela con `uv run python -m oe3.evaluate` (o el flujo completo, "
+                 "`uv run python -m oe3`).")
+    faltan = [c for c in META_VERIFICADOS if c not in matriz]
+    if faltan or matriz.empty:
+        raise MatrizIncompatible(
+            f"{origen} no tiene metadatos ({', '.join(faltan) or 'matriz vacía'}): se generó "
+            f"antes de que las matrices los guardaran y no se puede saber con qué configuración "
+            f"y qué dataset se evaluó. {regenerar}")
+    esperado = metadatos_matriz(df, cfg)
+    distintos = []
+    for c in META_VERIFICADOS:
+        guardados = {_texto(v) for v in matriz[c]}
+        if guardados != {_texto(esperado[c])}:
+            nombre = c.removeprefix("meta_").replace("_", " ")
+            distintos.append(f"{nombre}: matriz {', '.join(sorted(guardados))} ≠ actual "
+                             f"{_texto(esperado[c])}")
+    if distintos:
+        raise MatrizIncompatible(
+            f"{origen} no corresponde a la configuración y el dataset actuales ("
+            + "; ".join(distintos) + f"). {regenerar}")
+
+
+def leer_matriz(cfg: dict, df: pd.DataFrame | None = None, ruta=None) -> pd.DataFrame:
+    """Lee la matriz (por defecto reports/matriz_modelos.csv) y la verifica contra ``cfg`` y
+    ``df`` (por defecto, el dataset horario procesado)."""
+    ruta = Path(ruta) if ruta else RUTA_MATRIZ
+    if df is None:
+        df = pd.read_parquet(ruta_datos(cfg, "procesados") / "dataset_horario.parquet")
+    matriz = pd.read_csv(ruta)
+    verificar_matriz(matriz, df, cfg, origen=f"La matriz {ruta.name}")
+    return matriz
+
+
+def _texto_metadatos(matriz: pd.DataFrame) -> list[str]:
+    if matriz.empty or "meta_fin_seleccion" not in matriz:
+        return []
+    m = matriz.iloc[0]
+    return ["", "## Metadatos", "",
+            (f"Fin del periodo de selección {m['meta_fin_seleccion']}; modelos habilitados "
+             f"{m['meta_modelos']}; usar_clima {m['meta_usar_clima']}; ventana inicial "
+             f"{m['meta_ventana_inicial_dias']} días; horizonte {m['meta_horizonte_dias']} "
+             f"día(s); huella del dataset `{m['meta_huella_dataset'][:12]}…`; commit "
+             f"{m['meta_commit']}. Quien usa esta matriz verifica que coincidan con la "
+             "configuración y el dataset actuales.")]
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Validación por origen móvil de los modelos "
                                      "candidatos.")
@@ -449,10 +569,11 @@ def main(argv=None):
 
     reportes = RAIZ / "reports"
     reportes.mkdir(exist_ok=True)
-    matriz = anotar_clima(matriz, df, cfg)
-    matriz.to_csv(reportes / "matriz_modelos.csv", index=False)
+    matriz = anotar_metadatos(anotar_clima(matriz, df, cfg), df, cfg, ventana)
+    matriz.to_csv(RUTA_MATRIZ, index=False)
     (reportes / "matriz_modelos.md").write_text(
-        informe_matriz(matriz, detalle, cfg, ventana, avisos), encoding="utf-8")
+        informe_matriz(matriz, detalle, cfg, ventana, avisos).rstrip("\n") + "\n"
+        + "\n".join(_texto_metadatos(matriz)) + "\n", encoding="utf-8")
     predicciones.to_parquet(ruta_datos(cfg, "procesados") / "predicciones.parquet", index=False)
     detalle.to_csv(reportes / "pliegues_detalle.csv", index=False, float_format="%.4f")
     modelo, explicacion = seleccionar_modelo(matriz, cfg)

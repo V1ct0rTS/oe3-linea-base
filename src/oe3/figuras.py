@@ -267,7 +267,9 @@ def main():
     cfg = cargar_config()
     lb = pd.read_parquet(ruta_datos(cfg, "procesados") / "linea_base.parquet")
     enpi = pd.read_csv(RAIZ / "reports" / "enpi_diario.csv", index_col="dia_operativo")
-    modelo, _ = seleccionar_modelo(pd.read_csv(RAIZ / "reports" / "matriz_modelos.csv"), cfg)
+    from oe3.evaluate import leer_matriz
+
+    modelo, _ = seleccionar_modelo(leer_matriz(cfg), cfg)
     rutas = guardar_figuras(lb, enpi, cfg, modelo, RAIZ / "reports" / "figuras")
     print(f"Figuras: {len(rutas)} en {RAIZ / 'reports' / 'figuras'}")
     return rutas
