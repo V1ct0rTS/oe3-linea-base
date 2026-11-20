@@ -4,7 +4,7 @@ Generado por `uv run python -m oe3.suficiencia`, sobre el periodo de selección 
 
 | criterio | valor |
 |---|---|
-| días utilizables (≥ 20 horas utilizables) | 11 de 11: laborable 6, finde 5 |
+| días utilizables (≥ 20 horas utilizables) | 11 de 11: laborable 6, no laborable (sábado, domingo y festivo) 5 |
 | días utilizables por día de la semana (festivo = domingo) | lunes 1, martes 2, miércoles 1, jueves 1, viernes 1, sábado 2, domingo o festivo 3 |
 | completitud (horas utilizables / horas) | 95.1% |
 | pliegues posibles con la ventana inicial | 6 |

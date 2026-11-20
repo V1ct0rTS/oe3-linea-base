@@ -16,7 +16,7 @@ Una hora es utilizable si no tiene evento, no está reconstruida, su cobertura e
 
 ## 3. Variables candidatas y regla de inclusión
 
-Calendario: hora local, tipo de día (laborable; finde = sábado, domingo y festivos de Colombia, evaluado sobre el día operativo), día de la semana del día operativo (un festivo cuenta como domingo) y ventana de los aires (laborable: 20:00–03:00, 12:00–14:00; finde: 20:00–05:00, 12:00–14:00). Clima: temp_c y punto_rocio_c (Open-Meteo, valor de la hora = promedio de h y h+1). La evidencia y la decisión de cada variable están en `reports/variables.md`.
+Calendario: hora local, tipo de día (laborable o no laborable = sábado, domingo y festivos de Colombia, evaluado sobre el día operativo), día de la semana del día operativo (un festivo cuenta como domingo) y ventana de los aires (laborable: 20:00–03:00, 12:00–14:00; no laborable: 20:00–05:00, 12:00–14:00). Clima: temp_c y punto_rocio_c (Open-Meteo, valor de la hora = promedio de h y h+1). La evidencia y la decisión de cada variable están en `reports/variables.md`.
 
 **Regla de inclusión del clima:** un modelo con clima (M2) solo es candidato si temp_c o punto_rocio_c son significativas en la regresión de los residuos de M0 sobre el clima descontado del calendario, con OLS y con errores robustos a la autocorrelación (HAC), α = 0.05, y si no empeora fuera de muestra más de 2 puntos de CV(RMSE) frente al mejor modelo sin clima. No se aplica: la línea base excluye el clima (ver la decisión).
 
@@ -96,7 +96,7 @@ Entre los modelos con pliegues válidos (y que cumplen la regla del clima), el m
 - **Horario de los aires aproximado:** las franjas de `horario.*` son las declaradas por la sede; el encendido y el apagado son manuales y sin horas fijas, aunque la duración de las franjas es parecida entre días. M0 y M1 no usan la franja nominal: su perfil por hora y tipo de día toma de los datos el horario típico; con el clima excluido (`modelos.usar_clima: false`), solo M2 usa `ventana_aires`. Un corrimiento ocasional deja residuos en las horas de transición, donde caen los atípicos (reports/calidad_dataset.md), y aumenta la dispersión. Un corrimiento sostenido es un cambio de operación: aparece como desviación en el CUSUM y se trata con los disparadores.
 - **Línea base sin clima, válida para noviembre y diciembre de 2026:** un cambio climático sostenido aparecería como sesgo en el CUSUM (ver la decisión de la sección 3).
 - **Sigma estimada con pocos días:** mientras haya menos de 5 pliegues, σ sale del entrenamiento y está subestimada; la prueba de detección es optimista.
-- El ciclo semanal tiene pocas repeticiones (1 o 2 por día de la semana): el perfil horario se estima por laborable o finde, y el día de la semana entra solo como un efecto constante por día en M1 (suma cero dentro de cada tipo) y como entrada de M2; con tan pocos días esos efectos son poco estables.
+- El ciclo semanal tiene pocas repeticiones (1 o 2 por día de la semana): el perfil horario se estima por laborable o no laborable, y el día de la semana entra solo como un efecto constante por día en M1 (suma cero dentro de cada tipo) y como entrada de M2; con tan pocos días esos efectos son poco estables.
 
 ## 12. Resultado frente a prueba del flujo
 
@@ -126,8 +126,8 @@ Estado: **justificado** (hay una justificación escrita, citada), **tentativo** 
 | `datos.resolucion` | 1h | justificado | Rejilla horaria (docs/procedimiento_depuracion.md, regla 7). |
 | `horario.laborable.noche` | [20:00, 03:00] | justificado | Horario declarado por la sede; aproximado, encendido y apagado manuales sin horas fijas. |
 | `horario.laborable.mediodia` | [12:00, 14:00] | justificado | Horario declarado por la sede; aproximado, encendido y apagado manuales sin horas fijas. |
-| `horario.finde.noche` | [20:00, 05:00] | justificado | Horario declarado por la sede; aproximado, encendido y apagado manuales sin horas fijas. |
-| `horario.finde.mediodia` | [12:00, 14:00] | justificado | Horario declarado por la sede; aproximado, encendido y apagado manuales sin horas fijas. |
+| `horario.no_laborable.noche` | [20:00, 05:00] | justificado | Horario declarado por la sede; aproximado, encendido y apagado manuales sin horas fijas. |
+| `horario.no_laborable.mediodia` | [12:00, 14:00] | justificado | Horario declarado por la sede; aproximado, encendido y apagado manuales sin horas fijas. |
 | `calidad.cobertura_min_hora` | 0.9 | justificado | Sensibilidad y justificación en reports/umbrales_calidad.md. |
 | `calidad.corriente_max_sensor_a` | 100 | justificado | Rango del PZEM-004T (CLAUDE.md; docs/diccionario_datos.md). |
 | `calidad.frac_max_sobre_rango` | 1.0 | justificado | Excluir las horas saturadas dejaría la línea base sin el mediodía laborable (docs/diccionario_datos.md, limitación). |
@@ -148,7 +148,7 @@ Estado: **justificado** (hay una justificación escrita, citada), **tentativo** 
 | `seleccion.regla_clima.exigir_significancia` | True | justificado | Criterio de significancia de ISO 50006 y del Anexo de la Circular 088 de 2023 (reports/variables.md, reports/seleccion_modelo.md). |
 | `seleccion.regla_clima.modelos_con_clima` | [M2] | justificado | M2 es el único candidato que puede usar clima (con modelos.usar_clima = true); M0 y M1 nunca lo usan y MC está siempre fuera de la selección (sección 4). |
 | `linea_base.entrenamiento_inicio` | 2026-11-07 | justificado | Igual a datos.inicio, primer día completo (reports/calidad_dataset.md). |
-| `linea_base.entrenamiento_fin` | 2026-11-17 | tentativo | Periodo de entrenamiento del ensayo, 7–17 nov, con dos fines de semana y el festivo del 16 (docs/ensayo_21nov.md); se confirma al congelar el protocolo. |
+| `linea_base.entrenamiento_fin` | 2026-11-17 | justificado | Fijado al congelar el protocolo; 6 pliegues. |
 | `linea_base.umbral_sigma` | 3 | justificado | Límites de control de 3σ de Shewhart (Montgomery, 2020). Los residuos horarios están autocorrelacionados, así que la banda es una señal de revisión y no una prueba estadística. |
 | `disparadores.cusum_k_sigma` | 0.5 | justificado | CUSUM tabular con k = 0,5σ, recomendado para detectar un cambio de 1σ (Montgomery, 2020). Se aplica a la desviación diaria para reducir la autocorrelación; la prueba de detección (reports/deteccion.csv) verifica su desempeño con los residuos reales. |
 | `disparadores.cusum_h_sigma` | 5 | justificado | h = 5σ con k = 0,5σ: ARL₀ ≈ 465 observaciones sin cambio y ≈ 10 para un cambio de 1σ, con observaciones independientes (Montgomery, 2020). |

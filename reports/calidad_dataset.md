@@ -28,21 +28,21 @@ Los días de los extremos están incompletos (menos de 24 horas).
 
 | día operativo | tipo | horas | cobertura media | horas usables | energía (kWh) |
 |---|---|---:|---:|---:|---:|
-| 2026-11-06 | laborable | 12 | 1.000 | 12 | 110.3 |
-| 2026-11-07 | finde | 24 | 1.000 | 24 | 184.4 |
-| 2026-11-08 | finde | 24 | 1.000 | 24 | 202.6 |
-| 2026-11-09 | laborable | 24 | 0.976 | 22 | 230.2 |
-| 2026-11-10 | laborable | 24 | 1.000 | 24 | 249.9 |
-| 2026-11-11 | laborable | 24 | 0.973 | 22 | 257.6 |
-| 2026-11-12 | laborable | 24 | 0.944 | 21 | 246.7 |
-| 2026-11-13 | laborable | 24 | 0.996 | 23 | 253.9 |
-| 2026-11-14 | finde | 24 | 0.984 | 22 | 206.0 |
-| 2026-11-15 | finde | 24 | 0.997 | 23 | 204.7 |
-| 2026-11-16 | finde | 24 | 1.000 | 24 | 194.7 |
-| 2026-11-17 | laborable | 24 | 0.974 | 22 | 238.2 |
-| 2026-11-18 | laborable | 24 | 1.000 | 24 | 247.1 |
-| 2026-11-19 | laborable | 24 | 0.969 | 23 | 255.4 |
-| 2026-11-20 | laborable | 5 | 1.000 | 5 | 35.0 |
+| 2026-11-06 | Laborable | 12 | 1.000 | 12 | 110.3 |
+| 2026-11-07 | No laborable | 24 | 1.000 | 24 | 184.4 |
+| 2026-11-08 | No laborable | 24 | 1.000 | 24 | 202.6 |
+| 2026-11-09 | Laborable | 24 | 0.976 | 22 | 230.2 |
+| 2026-11-10 | Laborable | 24 | 1.000 | 24 | 249.9 |
+| 2026-11-11 | Laborable | 24 | 0.973 | 22 | 257.6 |
+| 2026-11-12 | Laborable | 24 | 0.944 | 21 | 246.7 |
+| 2026-11-13 | Laborable | 24 | 0.996 | 23 | 253.9 |
+| 2026-11-14 | No laborable | 24 | 0.984 | 22 | 206.0 |
+| 2026-11-15 | No laborable | 24 | 0.997 | 23 | 204.7 |
+| 2026-11-16 | No laborable | 24 | 1.000 | 24 | 194.7 |
+| 2026-11-17 | Laborable | 24 | 0.974 | 22 | 238.2 |
+| 2026-11-18 | Laborable | 24 | 1.000 | 24 | 247.1 |
+| 2026-11-19 | Laborable | 24 | 0.969 | 23 | 255.4 |
+| 2026-11-20 | Laborable | 5 | 1.000 | 5 | 35.0 |
 
 ## Atípicos (T13)
 
@@ -50,28 +50,28 @@ Límite físico: energía horaria > 35 kWh o negativa. Filtro de Hampel por hora
 
 | hora UTC | hora local | tipo de día | energía (kWh) | regla | marca |
 |---|---|---|---:|---|---|
-| 2026-11-07 08:00 | Sat 07 Nov 03:00 | laborable | 3.96 | hampel | ok |
-| 2026-11-07 18:00 | Sat 07 Nov 13:00 | finde | 4.21 | hampel | ok |
-| 2026-11-08 08:00 | Sun 08 Nov 03:00 | finde | 11.20 | hampel | ok |
-| 2026-11-08 09:00 | Sun 08 Nov 04:00 | finde | 10.73 | hampel | ok |
-| 2026-11-08 17:00 | Sun 08 Nov 12:00 | finde | 6.76 | hampel | ok |
-| 2026-11-09 00:00 | Sun 08 Nov 19:00 | finde | 15.11 | hampel | ok |
-| 2026-11-09 08:00 | Mon 09 Nov 03:00 | finde | 11.22 | hampel | ok |
-| 2026-11-09 09:00 | Mon 09 Nov 04:00 | finde | 10.37 | hampel | ok |
-| 2026-11-12 08:00 | Thu 12 Nov 03:00 | laborable | 5.34 | hampel | ok |
-| 2026-11-13 00:00 | Thu 12 Nov 19:00 | laborable | 10.36 | hampel | ok |
-| 2026-11-13 03:00 | Thu 12 Nov 22:00 | laborable | 8.39 | hampel | evento |
-| 2026-11-13 04:00 | Thu 12 Nov 23:00 | laborable | 2.34 | hampel | evento |
-| 2026-11-13 09:00 | Fri 13 Nov 04:00 | laborable | 11.28 | hampel | ok |
-| 2026-11-14 00:00 | Fri 13 Nov 19:00 | laborable | 10.29 | hampel | ok |
-| 2026-11-14 08:00 | Sat 14 Nov 03:00 | laborable | 5.63 | hampel | ok |
-| 2026-11-16 09:00 | Mon 16 Nov 04:00 | finde | 3.27 | hampel | ok |
-| 2026-11-17 00:00 | Mon 16 Nov 19:00 | finde | 10.18 | hampel | ok |
-| 2026-11-17 08:00 | Tue 17 Nov 03:00 | finde | 4.24 | hampel | ok |
-| 2026-11-17 09:00 | Tue 17 Nov 04:00 | finde | 3.50 | hampel | ok |
-| 2026-11-18 17:00 | Wed 18 Nov 12:00 | laborable | 9.29 | hampel | ok |
-| 2026-11-20 09:00 | Fri 20 Nov 04:00 | laborable | 11.36 | hampel | ok |
-| 2026-11-20 13:00 | Fri 20 Nov 08:00 | laborable | 5.07 | hampel | ok |
+| 2026-11-07 08:00 | Sat 07 Nov 03:00 | Laborable | 3.96 | hampel | ok |
+| 2026-11-07 18:00 | Sat 07 Nov 13:00 | No laborable | 4.21 | hampel | ok |
+| 2026-11-08 08:00 | Sun 08 Nov 03:00 | No laborable | 11.20 | hampel | ok |
+| 2026-11-08 09:00 | Sun 08 Nov 04:00 | No laborable | 10.73 | hampel | ok |
+| 2026-11-08 17:00 | Sun 08 Nov 12:00 | No laborable | 6.76 | hampel | ok |
+| 2026-11-09 00:00 | Sun 08 Nov 19:00 | No laborable | 15.11 | hampel | ok |
+| 2026-11-09 08:00 | Mon 09 Nov 03:00 | No laborable | 11.22 | hampel | ok |
+| 2026-11-09 09:00 | Mon 09 Nov 04:00 | No laborable | 10.37 | hampel | ok |
+| 2026-11-12 08:00 | Thu 12 Nov 03:00 | Laborable | 5.34 | hampel | ok |
+| 2026-11-13 00:00 | Thu 12 Nov 19:00 | Laborable | 10.36 | hampel | ok |
+| 2026-11-13 03:00 | Thu 12 Nov 22:00 | Laborable | 8.39 | hampel | evento |
+| 2026-11-13 04:00 | Thu 12 Nov 23:00 | Laborable | 2.34 | hampel | evento |
+| 2026-11-13 09:00 | Fri 13 Nov 04:00 | Laborable | 11.28 | hampel | ok |
+| 2026-11-14 00:00 | Fri 13 Nov 19:00 | Laborable | 10.29 | hampel | ok |
+| 2026-11-14 08:00 | Sat 14 Nov 03:00 | Laborable | 5.63 | hampel | ok |
+| 2026-11-16 09:00 | Mon 16 Nov 04:00 | No laborable | 3.27 | hampel | ok |
+| 2026-11-17 00:00 | Mon 16 Nov 19:00 | No laborable | 10.18 | hampel | ok |
+| 2026-11-17 08:00 | Tue 17 Nov 03:00 | No laborable | 4.24 | hampel | ok |
+| 2026-11-17 09:00 | Tue 17 Nov 04:00 | No laborable | 3.50 | hampel | ok |
+| 2026-11-18 17:00 | Wed 18 Nov 12:00 | Laborable | 9.29 | hampel | ok |
+| 2026-11-20 09:00 | Fri 20 Nov 04:00 | Laborable | 11.36 | hampel | ok |
+| 2026-11-20 13:00 | Fri 20 Nov 08:00 | Laborable | 5.07 | hampel | ok |
 
 ## Avisos
 

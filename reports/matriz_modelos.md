@@ -55,4 +55,4 @@ M2 no tiene un número de parámetros comparable: sus métricas dentro de la mue
 
 ## Metadatos
 
-Fin del periodo de selección 2026-11-17; modelos habilitados M0,M1,M2; usar_clima false; ventana inicial 5 días; horizonte 1 día(s); huella del dataset `4627ad342ebb…`; commit 24667db+cambios. Quien usa esta matriz verifica que coincidan con la configuración y el dataset actuales.
+Fin del periodo de selección 2026-11-17; modelos habilitados M0,M1,M2; usar_clima false; ventana inicial 5 días; horizonte 1 día(s); huella del dataset `447115a0d881…`; commit cc73c7e. Quien usa esta matriz verifica que coincidan con la configuración y el dataset actuales.

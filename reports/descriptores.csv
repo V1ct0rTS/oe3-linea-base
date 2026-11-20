@@ -1,16 +1,16 @@
 nivel,dia_operativo,tipo_dia,dias,horas_utilizables,energia_kwh,carga_base_kw,pico_kw,factor_carga,pico_base,pico_subestimado
-día operativo,2026-11-07,finde,,24.0000,184.4292,3.7664,15.3760,0.4998,4.0825,False
-día operativo,2026-11-08,finde,,24.0000,202.6296,3.4711,17.1510,0.4923,4.9410,False
+día operativo,2026-11-07,no_laborable,,24.0000,184.4292,3.7664,15.3760,0.4998,4.0825,False
+día operativo,2026-11-08,no_laborable,,24.0000,202.6296,3.4711,17.1510,0.4923,4.9410,False
 día operativo,2026-11-09,laborable,,22.0000,230.2476,4.5834,19.9490,0.4809,4.3524,True
 día operativo,2026-11-10,laborable,,24.0000,249.8558,4.5283,21.3060,0.4886,4.7051,True
 día operativo,2026-11-11,laborable,,22.0000,257.5972,5.0242,21.2100,0.5060,4.2215,True
 día operativo,2026-11-12,laborable,,21.0000,246.6723,5.1273,22.1740,0.4635,4.3247,True
 día operativo,2026-11-13,laborable,,23.0000,253.9030,3.8699,20.5900,0.5138,5.3206,True
-día operativo,2026-11-14,finde,,22.0000,206.0235,3.8384,19.6950,0.4359,5.1310,False
-día operativo,2026-11-15,finde,,23.0000,204.6790,3.3156,18.4200,0.4630,5.5555,False
-día operativo,2026-11-16,finde,,24.0000,194.6590,3.1722,17.6940,0.4584,5.5778,False
+día operativo,2026-11-14,no_laborable,,22.0000,206.0235,3.8384,19.6950,0.4359,5.1310,False
+día operativo,2026-11-15,no_laborable,,23.0000,204.6790,3.3156,18.4200,0.4630,5.5555,False
+día operativo,2026-11-16,no_laborable,,24.0000,194.6590,3.1722,17.6940,0.4584,5.5778,False
 día operativo,2026-11-17,laborable,,22.0000,238.1615,4.3610,20.4400,0.4855,4.6870,True
 día operativo,2026-11-18,laborable,,24.0000,247.0825,4.5620,21.7810,0.4727,4.7745,True
 día operativo,2026-11-19,laborable,,23.0000,255.4300,5.5531,20.6540,0.5153,3.7194,True
-promedio por tipo de día,,finde,5.0000,,198.4841,3.5127,17.6672,0.4699,5.0576,
 promedio por tipo de día,,laborable,8.0000,,247.3687,4.7012,21.0130,0.4908,4.5131,
+promedio por tipo de día,,no_laborable,5.0000,,198.4841,3.5127,17.6672,0.4699,5.0576,
