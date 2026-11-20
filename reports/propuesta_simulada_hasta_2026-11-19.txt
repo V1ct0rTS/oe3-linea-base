@@ -1,0 +1,3 @@
+[SIMULACIÓN, no se escribió nada] Selección con los días hasta 2026-11-19: M0. La línea base excluye el clima (modelos.usar_clima = false): candidatos M0, M1, M2, solo con calendario y horario. AVISO: en este periodo el clima sí es significativo con OLS y HAC (temp_c: p OLS 0.097, p HAC 0.196; punto_rocio_c: p OLS 0.043, p HAC 0.011): revisar la decisión. Mejor CV(RMSE) de prueba: 21.05 %. Dentro de la tolerancia de 2 puntos: M0, M1. Se elige M0, el más simple según el orden M0 < M1 < M2 (CV(RMSE) 21.05 %).
+[SIMULACIÓN, no se escribió nada] Matriz: reports/matriz_modelos_hasta_2026-11-19.csv
+[SIMULACIÓN, no se escribió nada] Candidata v2: aceptada. CV(RMSE) fuera de muestra 20.44 % (vigente 20.83 %) y sin episodios abiertos

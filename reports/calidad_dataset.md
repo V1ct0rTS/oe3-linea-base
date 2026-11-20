@@ -2,12 +2,12 @@
 
 Generado por `uv run python -m oe3.clean` a partir del crudo vigente de `data/raw/MANIFEST.csv`. No editar a mano.
 
-- Rango (UTC): 2026-11-06 23:00 a 2026-11-19 17:00
-- Horas totales: 306
-- Horas usables para entrenar: 292 (sin evento, no reconstruidas, cobertura ≥ 0.9 y fracción de lecturas saturadas ≤ 1.0)
-- Horas sin evento ni reconstrucción pero con cobertura < 0.9: 2
-- Horas con lecturas sobre el rango del sensor (fuera_rango_sensor, informativa): 19; fracción media de lecturas saturadas en ellas: 0.202
-- Energía total: 2868.0 kWh
+- Rango (UTC): 2026-11-06 23:00 a 2026-11-20 16:00
+- Horas totales: 329
+- Horas usables para entrenar: 315 (sin evento, no reconstruidas, cobertura ≥ 0.9 y fracción de lecturas saturadas ≤ 1.0)
+- Horas sin evento ni reconstrucción pero con cobertura < 0.9: 7
+- Horas con lecturas sobre el rango del sensor (fuera_rango_sensor, informativa): 20; fracción media de lecturas saturadas en ellas: 0.192
+- Energía total: 3116.7 kWh
 
 ## Horas por marca
 
@@ -15,12 +15,12 @@ Si una hora cumple varias condiciones, la marca es la de mayor prioridad (evento
 
 | marca | horas |
 |---|---:|
-| ok | 276 |
+| ok | 302 |
 | reconstruida | 2 |
-| fuera_rango_sensor | 18 |
-| evento | 10 |
+| fuera_rango_sensor | 20 |
+| evento | 5 |
 
-Condiciones (no excluyentes): reconstruida 4, fuera_rango_sensor 19, evento 10, horas con saltos inválidos del contador 0.
+Condiciones (no excluyentes): reconstruida 4, fuera_rango_sensor 20, evento 5, horas con saltos inválidos del contador 0.
 
 ## Cobertura media por día operativo
 
@@ -31,17 +31,18 @@ Los días de los extremos están incompletos (menos de 24 horas).
 | 2026-11-06 | laborable | 12 | 1.000 | 12 | 110.3 |
 | 2026-11-07 | finde | 24 | 1.000 | 24 | 184.4 |
 | 2026-11-08 | finde | 24 | 1.000 | 24 | 202.6 |
-| 2026-11-09 | laborable | 24 | 0.976 | 21 | 230.2 |
+| 2026-11-09 | laborable | 24 | 0.976 | 22 | 230.2 |
 | 2026-11-10 | laborable | 24 | 1.000 | 24 | 249.9 |
 | 2026-11-11 | laborable | 24 | 0.973 | 22 | 257.6 |
-| 2026-11-12 | laborable | 24 | 0.944 | 20 | 246.7 |
+| 2026-11-12 | laborable | 24 | 0.944 | 21 | 246.7 |
 | 2026-11-13 | laborable | 24 | 0.996 | 23 | 253.9 |
 | 2026-11-14 | finde | 24 | 0.984 | 22 | 206.0 |
-| 2026-11-15 | finde | 24 | 0.997 | 24 | 204.7 |
+| 2026-11-15 | finde | 24 | 0.997 | 23 | 204.7 |
 | 2026-11-16 | finde | 24 | 1.000 | 24 | 194.7 |
 | 2026-11-17 | laborable | 24 | 0.974 | 22 | 238.2 |
 | 2026-11-18 | laborable | 24 | 1.000 | 24 | 247.1 |
-| 2026-11-19 | laborable | 6 | 1.000 | 6 | 41.8 |
+| 2026-11-19 | laborable | 24 | 0.969 | 23 | 255.4 |
+| 2026-11-20 | laborable | 5 | 1.000 | 5 | 35.0 |
 
 ## Atípicos (T13)
 
@@ -57,23 +58,23 @@ Límite físico: energía horaria > 35 kWh o negativa. Filtro de Hampel por hora
 | 2026-11-09 00:00 | Sun 08 Nov 19:00 | finde | 15.11 | hampel | ok |
 | 2026-11-09 08:00 | Mon 09 Nov 03:00 | finde | 11.22 | hampel | ok |
 | 2026-11-09 09:00 | Mon 09 Nov 04:00 | finde | 10.37 | hampel | ok |
-| 2026-11-10 08:00 | Tue 10 Nov 03:00 | laborable | 11.23 | hampel | ok |
-| 2026-11-12 01:00 | Wed 11 Nov 20:00 | laborable | 16.67 | hampel | ok |
+| 2026-11-12 08:00 | Thu 12 Nov 03:00 | laborable | 5.34 | hampel | ok |
 | 2026-11-13 00:00 | Thu 12 Nov 19:00 | laborable | 10.36 | hampel | ok |
 | 2026-11-13 03:00 | Thu 12 Nov 22:00 | laborable | 8.39 | hampel | evento |
 | 2026-11-13 04:00 | Thu 12 Nov 23:00 | laborable | 2.34 | hampel | evento |
-| 2026-11-13 08:00 | Fri 13 Nov 03:00 | laborable | 11.61 | hampel | ok |
 | 2026-11-13 09:00 | Fri 13 Nov 04:00 | laborable | 11.28 | hampel | ok |
 | 2026-11-14 00:00 | Fri 13 Nov 19:00 | laborable | 10.29 | hampel | ok |
+| 2026-11-14 08:00 | Sat 14 Nov 03:00 | laborable | 5.63 | hampel | ok |
 | 2026-11-16 09:00 | Mon 16 Nov 04:00 | finde | 3.27 | hampel | ok |
 | 2026-11-17 00:00 | Mon 16 Nov 19:00 | finde | 10.18 | hampel | ok |
 | 2026-11-17 08:00 | Tue 17 Nov 03:00 | finde | 4.24 | hampel | ok |
 | 2026-11-17 09:00 | Tue 17 Nov 04:00 | finde | 3.50 | hampel | ok |
 | 2026-11-18 17:00 | Wed 18 Nov 12:00 | laborable | 9.29 | hampel | ok |
-| 2026-11-19 08:00 | Thu 19 Nov 03:00 | laborable | 11.45 | hampel | ok |
+| 2026-11-20 09:00 | Fri 20 Nov 04:00 | laborable | 11.36 | hampel | ok |
+| 2026-11-20 13:00 | Fri 20 Nov 08:00 | laborable | 5.07 | hampel | ok |
 
 ## Avisos
 
 - Clima tomado de open-meteo_2026-11-06_2026-11-18_descarga-20261119T191022Z.csv.
 - Ninguna descarga de clima registrada cubre todo el dataset; se usó la más reciente (open-meteo_2026-11-06_2026-11-18_descarga-20261119T191022Z.csv).
-- 18 horas sin clima porque la descarga no cubre h y h+1 (la primera: 2026-11-18 23:00 UTC). La línea base no usa clima (modelos.usar_clima = false); solo afecta a la evidencia del análisis exploratorio.
+- 41 horas sin clima porque la descarga no cubre h y h+1 (la primera: 2026-11-18 23:00 UTC). La línea base no usa clima (modelos.usar_clima = false); solo afecta a la evidencia del análisis exploratorio.

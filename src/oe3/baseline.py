@@ -29,12 +29,20 @@ FACTOR_MIN, FACTOR_MAX = 0.9, 1.1
 
 
 def asignar_periodo(df: pd.DataFrame, cfg: dict, ini=None, fin=None) -> pd.Series:
-    """Periodo de cada hora; por defecto, el entrenamiento de linea_base en config.yaml."""
+    """Periodo de cada hora; por defecto, el entrenamiento de linea_base en config.yaml.
+
+    previo (antes del entrenamiento), entrenamiento, reporte (hasta datos.fin inclusive) y
+    posterior (días después de datos.fin: una exportación suele traer horas del día siguiente,
+    que no forman parte del análisis y no entran al reporte, al CUSUM ni a los disparadores).
+    """
     lb = cfg["linea_base"]
     dia = pd.to_datetime(df["dia_operativo"])
     ini = pd.Timestamp(lb["entrenamiento_inicio"] if ini is None else ini)
     fin = pd.Timestamp(lb["entrenamiento_fin"] if fin is None else fin)
-    periodo = np.select([dia < ini, dia <= fin], ["previo", "entrenamiento"], default="reporte")
+    fin_datos = cfg.get("datos", {}).get("fin")
+    posterior = (dia > pd.Timestamp(fin_datos)) if fin_datos is not None else np.zeros(len(dia), bool)
+    periodo = np.select([dia < ini, dia <= fin, posterior],
+                        ["previo", "entrenamiento", "posterior"], default="reporte")
     return pd.Series(periodo, index=df.index, name="periodo")
 
 

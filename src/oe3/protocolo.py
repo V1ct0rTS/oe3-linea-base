@@ -134,8 +134,9 @@ JUSTIFICACIONES = {
     "datos.externos": (JUSTIFICADO, "Estructura del repositorio (README.md)."),
     "datos.inicio": (JUSTIFICADO, ("Primer día operativo completo: el 6 nov tiene 12 horas "
                      "(reports/calidad_dataset.md).")),
-    "datos.fin": (JUSTIFICADO, ("Corte del pre-análisis (T42): última exportación registrada "
-                  "(19 nov); en el ensayo pasa al 21 nov (docs/ensayo_21nov.md).")),
+    "datos.fin": (JUSTIFICADO, ("Último día operativo completo de la exportación del 20 nov "
+                  "(T42), que llega al 20 nov 11:33 hora local; el análisis final se adelantó al "
+                  "20 nov (docs/ensayo_21nov.md). Las horas posteriores quedan fuera del reporte.")),
     "datos.resolucion": (JUSTIFICADO, "Rejilla horaria (docs/procedimiento_depuracion.md, regla 7)."),
     # sesión 15: la sede confirmó el horario declarado (aproximado, encendido y apagado manuales)
     "horario.laborable.noche": (JUSTIFICADO, HORARIO_SEDE),
@@ -201,8 +202,9 @@ JUSTIFICACIONES = {
                                   "horarios: NMBE dentro de ±10 % (ASHRAE, 2014).")),
     "potencia.potencia_estadistica": (JUSTIFICADO, ("Potencia convencional de 0,80 (Cohen, "
                                       "1988).")),
-    "potencia.fecha_corte": (JUSTIFICADO, ("Plazo del análisis definitivo del OE3 "
-                             "(docs/ensayo_21nov.md).")),
+    "potencia.fecha_corte": (JUSTIFICADO, ("Último día operativo del análisis final del OE3 "
+                             "(20 nov 2026; docs/ensayo_21nov.md): los días disponibles son los "
+                             "reales, no una proyección.")),
     # Convenciones del protocolo: decisiones de diseño, declaradas como tales.
     "calidad.distancia_max_frontera_min": (CONVENCION, ("Decisión de diseño: si no hay lectura a "
                                            "menos de 5 min de una frontera horaria, la energía de "

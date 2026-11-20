@@ -10,4 +10,4 @@ Entre los modelos con pliegues válidos de la validación por origen móvil, se 
 
 ## Modelo elegido
 
-**M0**. La línea base excluye el clima (modelos.usar_clima = false): candidatos M0, M1, M2, solo con calendario y horario. Mejor CV(RMSE) de prueba: 21.22 %. Dentro de la tolerancia de 2 puntos: M0, M1. Se elige M0, el más simple según el orden M0 < M1 < M2 (CV(RMSE) 21.22 %).
+**M0**. La línea base excluye el clima (modelos.usar_clima = false): candidatos M0, M1, M2, solo con calendario y horario. Mejor CV(RMSE) de prueba: 21.27 %. Dentro de la tolerancia de 2 puntos: M0, M1. Se elige M0, el más simple según el orden M0 < M1 < M2 (CV(RMSE) 21.27 %).

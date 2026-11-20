@@ -19,7 +19,7 @@ datos:
   procesados: data/processed
   externos: data/external           # clima
   inicio: 2026-11-07
-  fin: 2026-11-19                   # corte del pre-análisis (T42); ensayo: 2026-11-21
+  fin: 2026-11-19                   # último día operativo completo; análisis final del 20 nov (T42)
   resolucion: 1h
 
 horario:                            # horario establecido de los aires (T06)
@@ -94,7 +94,7 @@ exploratorio:                       # T18-T22
 
 potencia:                           # T41: días necesarios para que el efecto de temp_c sea significativo
   potencia_estadistica: 0.8         # probabilidad de detectar el efecto si existe (1 − beta)
-  fecha_corte: 2026-12-10           # fecha hasta la que se cuentan los días disponibles
+  fecha_corte: 2026-11-19           # fecha hasta la que se cuentan los días disponibles
 
 clima:
   fuente: open-meteo

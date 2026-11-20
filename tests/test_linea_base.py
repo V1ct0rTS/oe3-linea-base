@@ -73,6 +73,20 @@ def test_periodos_por_dia_operativo():
     assert por_dia[date(2026, 11, 10)] == "reporte"
 
 
+def test_dias_despues_de_datos_fin_quedan_fuera_del_reporte():
+    # sesión 16: la exportación trae horas del día siguiente a datos.fin; no entran al reporte
+    c = cfg()
+    c["datos"]["fin"] = date(2026, 11, 10)
+    df = dataset(dias=10)  # días operativos 2 a 11 nov
+    p = baseline.asignar_periodo(df, c)
+    por_dia = pd.Series(p.to_numpy(), index=df["dia_operativo"]).groupby(level=0).first()
+    assert por_dia[date(2026, 11, 10)] == "reporte"
+    assert por_dia[date(2026, 11, 11)] == "posterior"
+    art = baseline.entrenar(df, c, "M0")
+    lb, _ = baseline.aplicar(df, c, art)
+    assert lb.loc[lb["periodo"] == "posterior", "cusum_kwh"].isna().all()
+
+
 class _ModeloFijo:
     """Predice un valor constante, salvo NaN en las posiciones indicadas."""
 
