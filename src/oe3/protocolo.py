@@ -113,6 +113,8 @@ def _seccion_decision_clima(cfg: dict) -> list[str]:
 # clave → (estado, justificación con su fuente). Solo justificaciones escritas en el
 # repositorio (docs/, reports/, README.md, CLAUDE.md, data/raw/MANIFEST.csv); si no la hay, la
 # clave no va aquí y queda "por justificar".
+HORARIO_SEDE = "Horario declarado por la sede; aproximado, encendido y apagado manuales sin horas fijas."
+
 JUSTIFICACIONES = {
     "proyecto.nombre": (JUSTIFICADO, "Identificador del repositorio (README.md)."),
     "proyecto.semilla": (JUSTIFICADO, ("Reproducibilidad: semilla fija en todo lo aleatorio "
@@ -135,13 +137,11 @@ JUSTIFICACIONES = {
     "datos.fin": (JUSTIFICADO, ("Corte del pre-análisis (T42): última exportación registrada "
                   "(19 nov); en el ensayo pasa al 21 nov (docs/ensayo_21nov.md).")),
     "datos.resolucion": (JUSTIFICADO, "Rejilla horaria (docs/procedimiento_depuracion.md, regla 7)."),
-    "horario.laborable.noche": (TENTATIVO, ("Horario establecido de los aires (T06); la hora de "
-                                "apagado está por confirmar (config.yaml). Los atípicos a las 03:00 "
-                                "sugieren variación en el apagado (reports/calidad_dataset.md).")),
-    "horario.laborable.mediodia": (TENTATIVO, ("Horario establecido (T06), por confirmar "
-                                   "(config.yaml).")),
-    "horario.finde.noche": (TENTATIVO, "Horario establecido (T06); sin confirmación escrita."),
-    "horario.finde.mediodia": (TENTATIVO, "Franja variable (config.yaml)."),
+    # sesión 15: la sede confirmó el horario declarado (aproximado, encendido y apagado manuales)
+    "horario.laborable.noche": (JUSTIFICADO, HORARIO_SEDE),
+    "horario.laborable.mediodia": (JUSTIFICADO, HORARIO_SEDE),
+    "horario.finde.noche": (JUSTIFICADO, HORARIO_SEDE),
+    "horario.finde.mediodia": (JUSTIFICADO, HORARIO_SEDE),
     "calidad.cobertura_min_hora": (JUSTIFICADO, ("Sensibilidad y justificación en "
                                    "reports/umbrales_calidad.md.")),
     "calidad.corriente_max_sensor_a": (JUSTIFICADO, ("Rango del PZEM-004T (CLAUDE.md; "
@@ -469,6 +469,11 @@ def generar(cfg: dict) -> str:
         "laborable: subestima la corriente ~1–3 % (hasta ~11 % en el pico) frente al canal C del "
         "SHELLY-001; esas horas se usan (marca informativa)."),
         "- **Clima de modelo**, no medido: punto de malla de Open-Meteo a ~3,5 km del sitio.",
+        ("- **Horario de los aires aproximado:** las franjas de `horario.*` son el horario "
+        "declarado por la sede, confirmado por ella, pero el encendido y el apagado son manuales, "
+        "sin control estricto ni horas fijas (las duraciones de franja son parecidas entre días). "
+        "`ventana_aires` marca la franja nominal: un encendido o apagado desplazado deja residuos "
+        "en las horas de transición, no un cambio de la línea base."),
         ("- **Ventana de noviembre y diciembre sin cambio de temporada:** la línea base no cubre "
         "otras condiciones climáticas; el rango de aplicabilidad lo marca."
          if con_clima else

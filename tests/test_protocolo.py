@@ -54,3 +54,15 @@ def test_parametros_con_referencia_y_convenciones_sesion10():
     md = protocolo.generar(cargar_config())
     assert "## 14. Referencias" in md and "Montgomery" in md and "Guideline 14" in md
     assert "**Por justificar (0):** ninguno." in md
+
+
+def test_horario_justificado_por_la_sede_con_su_limitacion():
+    # sesión 15: la sede confirmó el horario declarado; encendido y apagado manuales
+    filas = {f["clave"]: f for f in protocolo.tabla_parametros(cargar_config())}
+    for clave in ("horario.laborable.noche", "horario.laborable.mediodia",
+                  "horario.finde.noche", "horario.finde.mediodia"):
+        assert filas[clave]["estado"] == protocolo.JUSTIFICADO, clave
+        assert "declarado por la sede" in filas[clave]["justificacion"], clave
+    md = protocolo.generar(cargar_config())
+    limitaciones = md[md.index("## 11. Limitaciones"):md.index("## 12.")]
+    assert "Horario de los aires aproximado" in limitaciones

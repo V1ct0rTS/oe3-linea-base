@@ -1,6 +1,6 @@
 # Protocolo del análisis (T43)
 
-Generado por `uv run python -m oe3.protocolo` a partir de `config.yaml` (2026-11-19). No editar a mano: los valores se actualizan solos.
+Generado por `uv run python -m oe3.protocolo` a partir de `config.yaml` (2026-11-20). No editar a mano: los valores se actualizan solos.
 
 ## 1. Objetivo y frontera
 
@@ -93,6 +93,7 @@ Entre los modelos con pliegues válidos (y que cumplen la regla del clima), el m
 
 - **Saturación del PZEM-004T** por encima de 100 A al mediodía laborable: subestima la corriente ~1–3 % (hasta ~11 % en el pico) frente al canal C del SHELLY-001; esas horas se usan (marca informativa).
 - **Clima de modelo**, no medido: punto de malla de Open-Meteo a ~3,5 km del sitio.
+- **Horario de los aires aproximado:** las franjas de `horario.*` son el horario declarado por la sede, confirmado por ella, pero el encendido y el apagado son manuales, sin control estricto ni horas fijas (las duraciones de franja son parecidas entre días). `ventana_aires` marca la franja nominal: un encendido o apagado desplazado deja residuos en las horas de transición, no un cambio de la línea base.
 - **Línea base sin clima, válida para noviembre y diciembre de 2026:** un cambio climático sostenido aparecería como sesgo en el CUSUM (ver la decisión de la sección 3).
 - **Sigma estimada con pocos días:** mientras haya menos de 5 pliegues, σ sale del entrenamiento y está subestimada; la prueba de detección es optimista.
 - El ciclo semanal tiene pocas repeticiones (1 o 2 por día de la semana): el perfil horario se estima por laborable o finde, y el día de la semana entra solo como un efecto constante por día en M1 (suma cero dentro de cada tipo) y como entrada de M2; con tan pocos días esos efectos son poco estables.
@@ -123,10 +124,10 @@ Estado: **justificado** (hay una justificación escrita, citada), **tentativo** 
 | `datos.inicio` | 2026-11-07 | justificado | Primer día operativo completo: el 6 nov tiene 12 horas (reports/calidad_dataset.md). |
 | `datos.fin` | 2026-11-19 | justificado | Corte del pre-análisis (T42): última exportación registrada (19 nov); en el ensayo pasa al 21 nov (docs/ensayo_21nov.md). |
 | `datos.resolucion` | 1h | justificado | Rejilla horaria (docs/procedimiento_depuracion.md, regla 7). |
-| `horario.laborable.noche` | [20:00, 03:00] | tentativo | Horario establecido de los aires (T06); la hora de apagado está por confirmar (config.yaml). Los atípicos a las 03:00 sugieren variación en el apagado (reports/calidad_dataset.md). |
-| `horario.laborable.mediodia` | [12:00, 14:00] | tentativo | Horario establecido (T06), por confirmar (config.yaml). |
-| `horario.finde.noche` | [20:00, 05:00] | tentativo | Horario establecido (T06); sin confirmación escrita. |
-| `horario.finde.mediodia` | [12:00, 14:00] | tentativo | Franja variable (config.yaml). |
+| `horario.laborable.noche` | [20:00, 03:00] | justificado | Horario declarado por la sede; aproximado, encendido y apagado manuales sin horas fijas. |
+| `horario.laborable.mediodia` | [12:00, 14:00] | justificado | Horario declarado por la sede; aproximado, encendido y apagado manuales sin horas fijas. |
+| `horario.finde.noche` | [20:00, 05:00] | justificado | Horario declarado por la sede; aproximado, encendido y apagado manuales sin horas fijas. |
+| `horario.finde.mediodia` | [12:00, 14:00] | justificado | Horario declarado por la sede; aproximado, encendido y apagado manuales sin horas fijas. |
 | `calidad.cobertura_min_hora` | 0.9 | justificado | Sensibilidad y justificación en reports/umbrales_calidad.md. |
 | `calidad.corriente_max_sensor_a` | 100 | justificado | Rango del PZEM-004T (CLAUDE.md; docs/diccionario_datos.md). |
 | `calidad.frac_max_sobre_rango` | 1.0 | justificado | Excluir las horas saturadas dejaría la línea base sin el mediodía laborable (docs/diccionario_datos.md, limitación). |
