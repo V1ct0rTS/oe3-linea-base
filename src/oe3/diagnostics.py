@@ -149,11 +149,12 @@ def diagnosticar_residuos(residuos: pd.Series, df: pd.DataFrame, titulo: str):
             a[5].axhline(0, color=TINTA_3, lw=1)
         a[5].set_xlabel("Rezago (horas)")
         a[5].set_ylabel("Autocorrelación")
-        fig.suptitle(f"{titulo}: n = {est['n']}, rho1 = {est['rho1']:.2f}, "
-                     f"DW = {est['durbin_watson']:.2f}, n efectivo = {est['n_efectivo']:.0f}",
-                     x=0.01, ha="left", fontsize=12, fontweight="bold", color=TINTA)
+        fig.suptitle(titulo, x=0.01, ha="left", fontsize=12, fontweight="bold", color=TINTA)
+        fig.text(0.01, 0.950, f"n = {est['n']}, rho1 = {est['rho1']:.2f}, "
+                 f"DW = {est['durbin_watson']:.2f}, n efectivo = {est['n_efectivo']:.0f}",
+                 ha="left", fontsize=10.5, color=TINTA_2)
         fig.text(0.01, 0.005, "Banda gris de la ACF: ±1,96/√n.", color=TINTA_2, fontsize=8)
-        fig.tight_layout(rect=(0, 0.015, 1, 1))
+        fig.tight_layout(rect=(0, 0.015, 1, 0.945))
     return est, fig
 
 

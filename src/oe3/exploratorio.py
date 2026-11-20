@@ -350,7 +350,7 @@ def variables_md(tabla: pd.DataFrame, dias: int, completos: int, alfa: float,
 def _figuras(df, est, carpeta):
     import matplotlib.pyplot as plt
 
-    from oe3.figuras import AZUL, ESTILO, GRIS_VENTANA, NARANJA, TINTA, TINTA_3
+    from oe3.figuras import AZUL, ESTILO, GRIS_VENTANA, NARANJA, TINTA, TINTA_2, TINTA_3
 
     u = utilizables(df)
     rutas = {}
@@ -448,10 +448,10 @@ def _figuras(df, est, carpeta):
             ax.plot(t, serie, color=AZUL, lw=1.2)
             ax.set_ylabel(f"{nombre}\n(kWh)")
         ejes[-1].set_xlabel("Hora local (America/Bogota)")
-        titulo(fig, f"Descomposición STL de la energía horaria, periodo 24 h "
-                    f"({est['semanas']:.1f} semanas de datos: el ciclo semanal no se puede "
-                    "estimar)")
-        fig.tight_layout()
+        titulo(fig, "Descomposición STL de la energía horaria, periodo 24 h")
+        fig.text(0.01, 0.945, f"{est['semanas']:.1f} semanas de datos: el ciclo semanal no se "
+                 "puede estimar.", ha="left", fontsize=10, color=TINTA_2)
+        fig.tight_layout(rect=(0, 0, 1, 0.94))
         guardar(fig, "x5_stl")
 
         # 6. dispersión frente al clima
