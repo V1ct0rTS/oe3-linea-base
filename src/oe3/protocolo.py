@@ -469,11 +469,14 @@ def generar(cfg: dict) -> str:
         "laborable: subestima la corriente ~1–3 % (hasta ~11 % en el pico) frente al canal C del "
         "SHELLY-001; esas horas se usan (marca informativa)."),
         "- **Clima de modelo**, no medido: punto de malla de Open-Meteo a ~3,5 km del sitio.",
-        ("- **Horario de los aires aproximado:** las franjas de `horario.*` son el horario "
-        "declarado por la sede, confirmado por ella, pero el encendido y el apagado son manuales, "
-        "sin control estricto ni horas fijas (las duraciones de franja son parecidas entre días). "
-        "`ventana_aires` marca la franja nominal: un encendido o apagado desplazado deja residuos "
-        "en las horas de transición, no un cambio de la línea base."),
+        ("- **Horario de los aires aproximado:** las franjas de `horario.*` son las declaradas "
+        "por la sede; el encendido y el apagado son manuales y sin horas fijas, aunque la "
+        "duración de las franjas es parecida entre días. M0 y M1 no usan la franja nominal: su "
+        "perfil por hora y tipo de día toma de los datos el horario típico; con el clima "
+        "excluido (`modelos.usar_clima: false`), solo M2 usa `ventana_aires`. Un corrimiento ocasional deja residuos en las horas de transición, "
+        "donde caen los atípicos (reports/calidad_dataset.md), y aumenta la dispersión. Un "
+        "corrimiento sostenido es un cambio de operación: aparece como desviación en el CUSUM y "
+        "se trata con los disparadores."),
         ("- **Ventana de noviembre y diciembre sin cambio de temporada:** la línea base no cubre "
         "otras condiciones climáticas; el rango de aplicabilidad lo marca."
          if con_clima else
