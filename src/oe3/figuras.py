@@ -20,6 +20,7 @@ from matplotlib.patches import Patch
 
 from oe3.config import RAIZ, cargar_config, ruta_datos
 from oe3.evaluate import seleccionar_modelo
+from oe3.features import TIPOS_DIA, etiqueta_tipo_dia
 
 AZUL, NARANJA, AGUAMARINA = "#2a78d6", "#eb6834", "#1baf7a"
 # Color fijo por modelo (primeras tres posiciones de la paleta categórica, validadas por pares).
@@ -105,8 +106,8 @@ def cusum(lb: pd.DataFrame):
                     xytext=(6, 0), textcoords="offset points", va="center", color=TINTA)
         _eje_fechas(ax, _local(rep["ts_local"]))
     ax.set_ylabel("Desviación acumulada (kWh)")
-    ax.set_title("Desviación acumulada (CUSUM) en el periodo de reporte: observado − esperado, "
-                 "solo horas utilizables", loc="left")
+    ax.set_title("Desviación acumulada en el periodo de reporte (observado − esperado, horas "
+                 "utilizables)", loc="left")
     fig.tight_layout()
     return fig
 
@@ -183,8 +184,7 @@ def _minutos(hhmm):
 def perfil_potencia(lb: pd.DataFrame, horario: dict):
     perfil = lb.groupby(["tipo_dia", "hora"])["p_media_kw"].mean()
     fig, ejes = plt.subplots(1, 2, figsize=(11, 4), sharey=True)
-    for ax, tipo, nombre in zip(ejes, ["laborable", "finde"],
-                                ["Laborable (lunes a viernes)", "Finde (sábado, domingo, festivo)"]):
+    for ax, tipo, nombre in zip(ejes, TIPOS_DIA, [etiqueta_tipo_dia(t) for t in TIPOS_DIA]):
         for ini, fin in horario[tipo].values():
             a, b = _minutos(ini), _minutos(fin)
             tramos = [(a, b)] if a < b else [(a, 24), (0, b)]

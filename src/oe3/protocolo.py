@@ -14,6 +14,7 @@ Ejecutar ``uv run python -m oe3.protocolo``.
 from datetime import date
 
 from oe3.config import RAIZ, cargar_config
+from oe3.features import etiqueta_tipo_dia
 from oe3.models import usar_clima
 
 JUSTIFICADO, TENTATIVO, POR_JUSTIFICAR = "justificado", "tentativo", "por justificar"
@@ -141,8 +142,8 @@ JUSTIFICACIONES = {
     # sesión 15: la sede confirmó el horario declarado (aproximado, encendido y apagado manuales)
     "horario.laborable.noche": (JUSTIFICADO, HORARIO_SEDE),
     "horario.laborable.mediodia": (JUSTIFICADO, HORARIO_SEDE),
-    "horario.finde.noche": (JUSTIFICADO, HORARIO_SEDE),
-    "horario.finde.mediodia": (JUSTIFICADO, HORARIO_SEDE),
+    "horario.no_laborable.noche": (JUSTIFICADO, HORARIO_SEDE),
+    "horario.no_laborable.mediodia": (JUSTIFICADO, HORARIO_SEDE),
     "calidad.cobertura_min_hora": (JUSTIFICADO, ("Sensibilidad y justificación en "
                                    "reports/umbrales_calidad.md.")),
     "calidad.corriente_max_sensor_a": (JUSTIFICADO, ("Rango del PZEM-004T (CLAUDE.md; "
@@ -180,10 +181,7 @@ JUSTIFICACIONES = {
                                                 "fuera de la selección (sección 4).")),
     "linea_base.entrenamiento_inicio": (JUSTIFICADO, ("Igual a datos.inicio, primer día completo "
                                         "(reports/calidad_dataset.md).")),
-    "linea_base.entrenamiento_fin": (TENTATIVO, ("Periodo de entrenamiento del ensayo, 7–17 "
-                                     "nov, con dos fines de semana y el festivo del 16 "
-                                     "(docs/ensayo_21nov.md); se confirma al congelar el "
-                                     "protocolo.")),
+    "linea_base.entrenamiento_fin": (JUSTIFICADO, "Fijado al congelar el protocolo; 6 pliegues."),
     "linea_base.umbral_sigma": (JUSTIFICADO, ("Límites de control de 3σ de Shewhart (Montgomery, "
                                 "2020). Los residuos horarios están autocorrelacionados, así que la "
                                 "banda es una señal de revisión y no una prueba estadística.")),
@@ -297,7 +295,8 @@ def generar(cfg: dict) -> str:
     filas = tabla_parametros(cfg)
     por_justificar = [f["clave"] for f in filas if f["estado"] == POR_JUSTIFICAR]
     fin_sel = min(x for x in (d.get("fin"), lb.get("entrenamiento_fin")) if x is not None)
-    franjas = "; ".join(f"{t}: {', '.join(f'{a}–{b}' for a, b in fr.values())}"
+    franjas = "; ".join(f"{etiqueta_tipo_dia(t, corta=True).lower()}: "
+                        f"{', '.join(f'{a}–{b}' for a, b in fr.values())}"
                         for t, fr in h.items())
 
     lineas = [
@@ -335,7 +334,8 @@ def generar(cfg: dict) -> str:
         "",
         "## 3. Variables candidatas y regla de inclusión",
         "",
-        ("Calendario: hora local, tipo de día (laborable; finde = sábado, domingo y festivos de "
+        ("Calendario: hora local, tipo de día (laborable o no laborable = sábado, domingo y "
+        "festivos de "
         "Colombia, evaluado sobre el día operativo), día de la semana del día operativo (un "
         f"festivo cuenta como domingo) y ventana de los aires ({franjas}). Clima: "
         "temp_c y punto_rocio_c (Open-Meteo, valor de la hora = promedio de h y h+1). La evidencia "
@@ -489,7 +489,7 @@ def generar(cfg: dict) -> str:
         f"{dp['pliegues_min_sigma']} pliegues, σ sale del entrenamiento y está subestimada; la "
         "prueba de detección es optimista."),
         ("- El ciclo semanal tiene pocas repeticiones (1 o 2 por día de la semana): el perfil "
-        "horario se estima por laborable o finde, y el día de la semana entra solo como un "
+        "horario se estima por laborable o no laborable, y el día de la semana entra solo como un "
         "efecto constante por día en M1 (suma cero dentro de cada tipo) y como entrada de M2; "
         "con tan pocos días esos efectos son poco estables."),
         "",

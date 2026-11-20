@@ -350,7 +350,7 @@ def _seccion_exploratorio(r) -> str:
         f"{est['fuerza_diaria']:.0%} de la variación sin tendencia. Hay {est['semanas']:.1f} "
         "semanas de datos: <strong>el ciclo semanal solo tiene 1 o 2 repeticiones</strong> y "
         "no se puede estimar como perfil propio; por eso el perfil horario se modela por "
-        "laborable o finde, y el día de la semana entra solo como un efecto constante por día "
+        "laborable o no laborable (sábado, domingo y festivo), y el día de la semana entra solo como un efecto constante por día "
         "(M1) o como entrada de M2.</p>"
         + _figura(fig["x4_acf_pacf"], "ACF y PACF de la energía horaria.")
         + _figura(fig["x5_stl"], "Descomposición STL con periodo de 24 h.")
@@ -479,9 +479,6 @@ def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md,
     secciones.append(_seccion_versiones(versiones))
     secciones.append(
         "<h2 id='limitaciones'>Limitaciones</h2>"
-        "<div class='aviso'><strong>Resultados provisionales.</strong> Todavía no hay datos "
-        "suficientes para validar ni seleccionar la línea base; las cifras sirven para revisar "
-        "el procedimiento, no para sacar conclusiones.</div>"
         f"<ul><li>Días operativos con datos: {dias} (del {lb['dia_operativo'].min()} al "
         f"{lb['dia_operativo'].max()}; los extremos están incompletos).</li>"
         f"<li>Pliegues de validación con la configuración actual: {pliegues} (ventana inicial "
@@ -502,8 +499,6 @@ def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md,
         f"<li>Horas sin predicción: {info['horas_sin_prediccion']}; horas no utilizables "
         f"(eventos, reconstruidas o cobertura baja): "
         f"{int((~lb['usar_entrenamiento'].astype(bool)).sum())}.</li>"
-        "<li>El periodo de entrenamiento de la primera versión de la línea base es tentativo "
-        "(<code>linea_base.entrenamiento_fin</code>).</li>"
         + (f"<li>{html.escape(disparadores['sigma']['aviso'])}</li>"
            if isinstance(disparadores, dict) and disparadores["sigma"].get("aviso") else "")
         + "</ul>")
@@ -516,8 +511,6 @@ def generar_informe(salida, *, cfg, calidad_md, matriz, matriz_md, seleccion_md,
         "<h1>Pre-análisis OE3: línea base y EnPI</h1>"
         f"<p class='sub'>ARMSTRONG-001 · generado el {datetime.now():%Y-%m-%d %H:%M} con "
         "<code>uv run python -m oe3</code></p>"
-        "<div class='aviso'><strong>Resultados provisionales:</strong> pocos días de datos y "
-        "sin pliegues de validación suficientes. Ver la sección de limitaciones.</div>"
         f"<nav><ol>{indice}</ol></nav>" + cuerpo + "</main></body></html>")
     salida.parent.mkdir(parents=True, exist_ok=True)
     salida.write_text(documento, encoding="utf-8")

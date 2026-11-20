@@ -21,27 +21,27 @@ def _calendario(*locales):
 
 def test_madrugada_pertenece_al_dia_operativo_anterior():
     c = _calendario("2026-11-14 02:00", "2026-11-16 02:00", "2026-11-14 06:00")
-    # 02:00 del sábado 14 → viernes 13 (laborable); 02:00 del lunes 16 → domingo 15 (finde)
+    # 02:00 del sábado 14 → viernes 13 (laborable); 02:00 del lunes 16 → domingo 15 (no_laborable)
     assert c["dia_operativo"].tolist() == [date(2026, 11, 13), date(2026, 11, 15),
                                            date(2026, 11, 14)]
-    assert c["tipo_dia"].tolist() == ["laborable", "finde", "finde"]
+    assert c["tipo_dia"].tolist() == ["laborable", "no_laborable", "no_laborable"]
     assert c["hora"].tolist() == [2, 2, 6]
 
 
-def test_16_nov_2026_es_festivo_y_finde():
+def test_16_nov_2026_es_festivo_y_no_laborable():
     c = _calendario("2026-11-16 10:00", "2026-11-17 10:00")
     assert c["festivo"].tolist() == [True, False]
-    assert c["tipo_dia"].tolist() == ["finde", "laborable"]
+    assert c["tipo_dia"].tolist() == ["no_laborable", "laborable"]
 
 
 @pytest.mark.parametrize("hora,tipo,esperado", [
     (time(23, 0), "laborable", True),
     (time(4, 0), "laborable", False),
-    (time(4, 0), "finde", True),
+    (time(4, 0), "no_laborable", True),
     (time(12, 30), "laborable", True),
     (time(3, 0), "laborable", False),   # el fin de la franja es abierto
     (time(20, 0), "laborable", True),
-    (time(15, 0), "finde", False),
+    (time(15, 0), "no_laborable", False),
 ])
 def test_ventana_aires(hora, tipo, esperado):
     assert features.en_ventana(hora, tipo, HORARIO) is esperado
@@ -49,7 +49,7 @@ def test_ventana_aires(hora, tipo, esperado):
 
 def test_ventana_en_el_dataset_usa_el_tipo_del_dia_operativo():
     # 04:00 del sábado 14: día operativo viernes (laborable) → fuera de la ventana (termina 03:00)
-    # 04:00 del domingo 15: día operativo sábado (finde) → dentro (termina 05:00)
+    # 04:00 del domingo 15: día operativo sábado (no_laborable) → dentro (termina 05:00)
     c = _calendario("2026-11-14 04:00", "2026-11-15 04:00", "2026-11-13 23:00")
     assert c["ventana_aires"].tolist() == [False, True, True]
 
@@ -166,3 +166,11 @@ def test_cargar_clima_usa_la_descarga_mas_reciente_que_cubre_el_dataset(tmp_path
     clima = features.cargar_clima(c, lejos)
     assert clima.attrs["archivo"] == "nuevo_corto.csv"
     assert "Ninguna descarga" in clima.attrs["aviso"]
+
+
+def test_etiqueta_tipo_dia_larga_corta_y_desconocida():
+    # sesión 17: el valor es no_laborable; la etiqueta de figuras y reportes, «No laborable»
+    assert features.etiqueta_tipo_dia("no_laborable") == "No laborable (sábado, domingo y festivo)"
+    assert features.etiqueta_tipo_dia("no_laborable", corta=True) == "No laborable"
+    assert features.etiqueta_tipo_dia("laborable") == "Laborable (lunes a viernes)"
+    assert features.etiqueta_tipo_dia("otro") == "otro"

@@ -26,7 +26,7 @@ horario:                            # horario establecido de los aires (T06)
   laborable:                        # lunes a viernes
     noche: ["20:00", "03:00"]       # declarado por la sede; aproximado, encendido y apagado manuales sin horas fijas
     mediodia: ["12:00", "14:00"]    # declarado por la sede; aproximado, encendido y apagado manuales sin horas fijas
-  finde:                            # sábado, domingo y festivos
+  no_laborable:                     # sábado, domingo y festivos
     noche: ["20:00", "05:00"]
     mediodia: ["12:00", "14:00"]    # franja variable
 

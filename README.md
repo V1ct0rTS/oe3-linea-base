@@ -73,7 +73,7 @@ Las funciones aún no implementadas lanzan `NotImplementedError` con la tarea pe
 
 - Los datos se guardan en UTC; la conversión a `America/Bogota` se hace en un solo lugar (`features.py`).
 - Día operativo de 06:00 a 06:00: la madrugada pertenece al día en que empezó la noche.
-- Tipo de día: laborable (lunes a viernes) o finde (sábado, domingo y festivos de Colombia).
+- Tipo de día: laborable (lunes a viernes) o no laborable (`no_laborable`: sábado, domingo y festivos de Colombia).
 - Los datos crudos no se editan. Los problemas se marcan en el dataset depurado; las exclusiones son
   reglas escritas en `eventos.csv` o en `config.yaml`.
 - Ningún parámetro que dependa de los datos va fijo en el código: va en `config.yaml`.

@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 from oe3.config import RAIZ, cargar_config, ruta_datos
+from oe3.features import etiqueta_tipo_dia
 
 ACCIONES_QUE_MARCAN = ("marcar", "excluir")
 CARGAR = object()  # centinela: leer el clima de data/external
@@ -354,7 +355,8 @@ def _seccion_atipicos(ds: pd.DataFrame, cfg: dict) -> list[str]:
     return lineas + [
         "| hora UTC | hora local | tipo de día | energía (kWh) | regla | marca |",
         "|---|---|---|---:|---|---|",
-        *[f"| {i:%Y-%m-%d %H:%M} | {r.ts_local:%a %d %b %H:%M} | {r.tipo_dia} | "
+        *[f"| {i:%Y-%m-%d %H:%M} | {r.ts_local:%a %d %b %H:%M} | "
+          f"{etiqueta_tipo_dia(r.tipo_dia, corta=True)} | "
           f"{r.energia_kwh:.2f} | {r.atipico_regla} | {r.marca} |" for i, r in at.iterrows()],
     ]
 
@@ -416,7 +418,7 @@ def informe_calidad(ds: pd.DataFrame, cfg: dict, avisos=()) -> str:
         "| día operativo | tipo | horas | cobertura media | horas usables | energía (kWh) |",
         "|---|---|---:|---:|---:|---:|",
         *[
-            f"| {d} | {r.tipo_dia} | {r.horas} | {r.cobertura_media:.3f} | "
+            f"| {d} | {etiqueta_tipo_dia(r.tipo_dia, corta=True)} | {r.horas} | {r.cobertura_media:.3f} | "
             f"{int(r.horas_usables)} | {r.energia_kwh:.1f} |"
             for d, r in por_dia.iterrows()
         ],

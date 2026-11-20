@@ -145,9 +145,9 @@ def test_combinaciones_no_vistas_dan_nan_y_se_cuentan(ajustar):
     df = dataset(dias=14, ruido=0.1)
     train = df[df["tipo_dia"] == "laborable"]
     pred = evaluate.entrenar_modelo(ajustar, train, cfg()).predecir(df)
-    finde = (df["tipo_dia"] == "finde").to_numpy()
-    assert pred[finde].isna().all()
-    assert pred[~finde].notna().all()
+    no_laborable = (df["tipo_dia"] == "no_laborable").to_numpy()
+    assert pred[no_laborable].isna().all()
+    assert pred[~no_laborable].notna().all()
 
     # en la evaluación: días 1–5 laborables (lun–vie) para entrenar; sábado como prueba
     datos = dataset(dias=6, inicio="2026-11-09 06:00", ruido=0.1)
@@ -175,10 +175,10 @@ def test_evaluar_produce_matriz_y_predicciones():
 
 def test_mc_avisa_si_el_clima_no_es_identificable_y_no_por_celdas_vacias():
     df = dataset(dias=14, ruido=0.3, beta_t=0.5)
-    sin_finde_noche = df[~((df["tipo_dia"] == "finde") & (df["hora"] < 2))]
+    sin_no_laborable_noche = df[~((df["tipo_dia"] == "no_laborable") & (df["hora"] < 2))]
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        m = models.ajustar_mc(sin_finde_noche)  # 2 celdas vacías: no avisa
+        m = models.ajustar_mc(sin_no_laborable_noche)  # 2 celdas vacías: no avisa
     assert m.p == 46 + 2
     nunca = df.assign(ventana_aires=False)
     with pytest.warns(UserWarning, match="no son identificables"):

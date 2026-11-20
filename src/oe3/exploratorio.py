@@ -22,6 +22,7 @@ import statsmodels.api as sm
 import statsmodels.formula.api as smf
 
 from oe3.config import RAIZ, cargar_config, ruta_datos
+from oe3.features import LABORABLE, NO_LABORABLE, TIPOS_DIA, etiqueta_tipo_dia
 
 REZAGOS_TEMPORALES = 72
 
@@ -93,7 +94,7 @@ def descriptores_dia_semana(por_dia: pd.DataFrame) -> pd.DataFrame:
 
     filas = pd.DataFrame({"dia_semana": range(7)})
     filas["dia"] = [NOMBRES_DIA_SEMANA[d] for d in range(7)]
-    filas["tipo_dia"] = np.where(filas["dia_semana"] >= 5, "finde", "laborable")
+    filas["tipo_dia"] = np.where(filas["dia_semana"] >= 5, NO_LABORABLE, LABORABLE)
     if por_dia.empty or "dia_semana" not in por_dia or por_dia["dia_semana"].isna().all():
         filas["dias"] = 0
         filas[["energia_kwh", "promedio_tipo_kwh", "diferencia_kwh"]] = np.nan
@@ -282,9 +283,10 @@ def tabla_variables(df: pd.DataFrame, por_tipo: pd.DataFrame, r2_hora: float, vi
          "muestra)."), "incluida"),
         ("tipo_dia", "Laborable frente a sábado, domingo y festivo: cambia el horario de uso.",
          (f"energía diaria media: laborable {e.get('laborable', np.nan):.0f} kWh "
-          f"({int(n_tipo.get('laborable', 0))} días completos), finde "
-          f"{e.get('finde', np.nan):.0f} kWh ({int(n_tipo.get('finde', 0))} días completos); "
-          f"diferencia de {e.get('laborable', np.nan) - e.get('finde', np.nan):+.0f} kWh/día."),
+          f"({int(n_tipo.get(LABORABLE, 0))} días completos), no laborable (sábado, domingo y "
+          f"festivo) {e.get(NO_LABORABLE, np.nan):.0f} kWh "
+          f"({int(n_tipo.get(NO_LABORABLE, 0))} días completos); diferencia de "
+          f"{e.get(LABORABLE, np.nan) - e.get(NO_LABORABLE, np.nan):+.0f} kWh/día."),
          "incluida"),
         ("festivo", "Un festivo se comporta como un domingo.",
          f"{dias_festivos} días festivos en los datos; entra a través de tipo_dia.",
@@ -365,7 +367,7 @@ def _figuras(df, est, carpeta):
     with plt.rc_context(ESTILO):
         # 1. curvas diarias superpuestas por tipo de día
         fig, ejes = plt.subplots(1, 2, figsize=(11, 4.2), sharey=True)
-        for ax, tipo in zip(ejes, ["laborable", "finde"]):
+        for ax, tipo in zip(ejes, TIPOS_DIA):
             d = u[u["tipo_dia"] == tipo]
             for _, dd in d.groupby("dia_operativo"):
                 s = pd.Series(dd["energia_kwh"].to_numpy(), index=_orden_operativo(dd["hora"]))
@@ -375,8 +377,8 @@ def _figuras(df, est, carpeta):
             ax.plot(range(24), media, color=AZUL, lw=2.5, label="Promedio")
             ax.set_xticks(range(0, 24, 3), ETIQUETAS_HORA_OPERATIVA[::3])
             ax.set_xlabel("Hora local (día operativo de 06:00 a 06:00)")
-            ax.set_title(f"{tipo.capitalize()} ({d['dia_operativo'].nunique()} días)", loc="left",
-                         fontsize=11)
+            ax.set_title(f"{etiqueta_tipo_dia(tipo)}: {d['dia_operativo'].nunique()} días",
+                         loc="left", fontsize=11)
         ejes[0].set_ylabel("Energía por hora (kWh)")
         ejes[1].legend(handles=[plt.Line2D([], [], color=TINTA_3, lw=0.8, label="Cada día"),
                                 plt.Line2D([], [], color=AZUL, lw=2.5, label="Promedio")],
@@ -394,7 +396,8 @@ def _figuras(df, est, carpeta):
         im = ax.imshow(np.ma.masked_invalid(tabla.to_numpy()), aspect="auto", cmap=cmap)
         ax.set_xticks(range(24), ETIQUETAS_HORA_OPERATIVA)
         tipos = df.groupby("dia_operativo")["tipo_dia"].first()
-        ax.set_yticks(range(len(tabla)), [f"{pd.Timestamp(d):%a %d %b} ({tipos[d]})"
+        ax.set_yticks(range(len(tabla)), [f"{pd.Timestamp(d):%a %d %b} "
+                                          f"({etiqueta_tipo_dia(tipos[d], corta=True)})"
                                           for d in tabla.index])
         ax.set_xlabel("Hora local (día operativo de 06:00 a 06:00)")
         ax.grid(False)
@@ -405,14 +408,14 @@ def _figuras(df, est, carpeta):
 
         # 3. cajas por hora local y tipo de día
         fig, ejes = plt.subplots(2, 1, figsize=(11, 7), sharex=True, sharey=True)
-        for ax, tipo in zip(ejes, ["laborable", "finde"]):
+        for ax, tipo in zip(ejes, TIPOS_DIA):
             d = u[u["tipo_dia"] == tipo]
             datos = [d.loc[d["hora"] == h, "energia_kwh"].to_numpy() for h in range(24)]
             ax.boxplot(datos, positions=range(24), widths=0.6, patch_artist=True,
                        boxprops={"facecolor": "#cfe0f5", "edgecolor": AZUL},
                        medianprops={"color": AZUL, "lw": 2}, flierprops={"ms": 3})
             ax.set_ylabel("Energía por hora (kWh)")
-            ax.set_title(tipo.capitalize(), loc="left", fontsize=11)
+            ax.set_title(etiqueta_tipo_dia(tipo), loc="left", fontsize=11)
         ejes[1].set_xticks(range(24), [f"{h:02d}" for h in range(24)])
         ejes[1].set_xlabel("Hora local del día")
         titulo(fig, "Energía horaria por hora local y tipo de día")

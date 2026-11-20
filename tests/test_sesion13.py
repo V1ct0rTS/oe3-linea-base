@@ -12,7 +12,7 @@ from oe3 import evaluate, features, models
 
 # Efectos por día de la semana con suma cero dentro de cada tipo de día.
 EFECTOS = {0: 1.0, 1: -0.5, 2: 0.2, 3: -0.4, 4: -0.3,  # laborable: suma 0
-           5: 0.8, 6: -0.8}                              # finde: suma 0
+           5: 0.8, 6: -0.8}                              # no_laborable: suma 0
 
 
 def con_efectos(df, efectos=EFECTOS):
@@ -37,8 +37,8 @@ def test_madrugada_del_sabado_es_viernes_y_tipo_coincide_con_dia_semana():
     df = dataset(dias=28)
     sabado_2am = df[df["ts_local"] == pd.Timestamp("2026-11-14 02:00", tz="America/Bogota")]
     assert sabado_2am["dia_semana"].item() == 4 and sabado_2am["tipo_dia"].item() == "laborable"
-    # 5 y 6 son siempre finde; 0–4 siempre laborable (incluidos los festivos del 2 y el 16)
-    assert ((df["dia_semana"] >= 5) == (df["tipo_dia"] == "finde")).all()
+    # 5 y 6 son siempre no_laborable; 0–4 siempre laborable (incluidos los festivos del 2 y el 16)
+    assert ((df["dia_semana"] >= 5) == (df["tipo_dia"] == "no_laborable")).all()
     lunes_festivos = df["dia_operativo"].isin([date(2026, 11, 2), date(2026, 11, 16)])
     assert (df.loc[lunes_festivos, "dia_semana"] == 6).all()
 
@@ -146,8 +146,8 @@ def test_descriptor_por_dia_semana_a_mano():
     assert t.loc[0, "promedio_tipo_kwh"] == pytest.approx(prom_lab)
     assert t.loc[0, "diferencia_kwh"] == pytest.approx(base + 24 - prom_lab)
     assert t.loc[3, "diferencia_kwh"] == pytest.approx(base - prom_lab)
-    prom_finde = por_tipo.set_index("tipo_dia").loc["finde", "energia_kwh"]
-    assert t.loc[5, "diferencia_kwh"] == pytest.approx(base - prom_finde)
+    prom_no_laborable = por_tipo.set_index("tipo_dia").loc["no_laborable", "energia_kwh"]
+    assert t.loc[5, "diferencia_kwh"] == pytest.approx(base - prom_no_laborable)
 
 
 def test_descriptor_por_dia_semana_sin_datos_lista_los_siete_dias():

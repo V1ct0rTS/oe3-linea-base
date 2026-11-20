@@ -22,6 +22,7 @@ import pandas as pd
 from scipy.stats import chi2
 
 from oe3.config import RAIZ, cargar_config, ruta_datos
+from oe3.features import TIPOS_DIA, etiqueta_tipo_dia
 
 REZAGOS_ACF = 48
 REZAGOS_LJUNG_BOX = 24
@@ -123,10 +124,10 @@ def diagnosticar_residuos(residuos: pd.Series, df: pd.DataFrame, titulo: str):
             a[2].boxplot([r[d["hora"] == h].to_numpy() for h in horas], positions=horas,
                          widths=0.6, medianprops={"color": AZUL}, flierprops={"ms": 2})
             a[2].set_xticks(range(0, 24, 3), [str(h) for h in range(0, 24, 3)])
-            tipos = ["laborable", "finde"]
+            tipos = TIPOS_DIA
             a[3].boxplot([r[d["tipo_dia"] == tp].to_numpy() for tp in tipos], widths=0.5,
                          medianprops={"color": AZUL})
-            a[3].set_xticks([1, 2], tipos)
+            a[3].set_xticks([1, 2], [etiqueta_tipo_dia(tp, corta=True) for tp in tipos])
             a[4].plot(d["temp_c"], r, "o", ms=2.5, color=AZUL)
         for ax in a[:5]:
             ax.axhline(0, color=TINTA_3, lw=1)

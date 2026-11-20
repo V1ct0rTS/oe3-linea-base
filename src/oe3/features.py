@@ -35,22 +35,34 @@ def es_festivo(dias: pd.Series) -> pd.Series:
 
 
 DOMINGO = 6
+LABORABLE, NO_LABORABLE = "laborable", "no_laborable"
+TIPOS_DIA = (LABORABLE, NO_LABORABLE)
+ETIQUETAS_TIPO_DIA = {LABORABLE: "Laborable (lunes a viernes)",
+                      NO_LABORABLE: "No laborable (sábado, domingo y festivo)"}
+ETIQUETAS_CORTAS_TIPO_DIA = {LABORABLE: "Laborable", NO_LABORABLE: "No laborable"}
 NOMBRES_DIA_SEMANA = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado",
                       "domingo o festivo"]
 
 
 def dia_semana(dias: pd.Series) -> pd.Series:
     """Día de la semana del día operativo: 0 = lunes … 6 = domingo; un festivo de Colombia
-    cuenta como domingo (6), igual que en tipo_dia. Así 5 y 6 son siempre "finde" y 0–4
+    cuenta como domingo (6), igual que en tipo_dia. Así 5 y 6 son siempre "no_laborable" y 0–4
     "laborable"."""
     semana = dias.map(lambda d: d.weekday()).astype(int)
     return semana.where(~es_festivo(dias), DOMINGO).astype(int)
 
 
 def tipo_dia(dias: pd.Series) -> pd.Series:
-    """"laborable" (lunes a viernes) o "finde" (sábado, domingo o festivo de Colombia)."""
-    finde = dias.map(lambda d: d.weekday() >= 5).astype(bool) | es_festivo(dias)
-    return pd.Series(np.where(finde, "finde", "laborable"), index=dias.index)
+    """"laborable" (lunes a viernes) o "no_laborable" (sábado, domingo o festivo de Colombia)."""
+    no_laborable = dias.map(lambda d: d.weekday() >= 5).astype(bool) | es_festivo(dias)
+    return pd.Series(np.where(no_laborable, NO_LABORABLE, LABORABLE), index=dias.index)
+
+
+def etiqueta_tipo_dia(tipo: str, corta: bool = False) -> str:
+    """Etiqueta de un valor de tipo_dia para figuras y reportes: "Laborable (lunes a viernes)"
+    y "No laborable (sábado, domingo y festivo)", o "Laborable" y "No laborable" donde no cabe.
+    Un valor desconocido se devuelve tal cual."""
+    return (ETIQUETAS_CORTAS_TIPO_DIA if corta else ETIQUETAS_TIPO_DIA).get(tipo, tipo)
 
 
 def en_franja(minuto: int, inicio: str, fin: str) -> bool:

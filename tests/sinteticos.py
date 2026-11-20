@@ -14,7 +14,7 @@ CFG = {
     },
     "horario": {
         "laborable": {"noche": ["20:00", "03:00"], "mediodia": ["12:00", "14:00"]},
-        "finde": {"noche": ["20:00", "05:00"], "mediodia": ["12:00", "14:00"]},
+        "no_laborable": {"noche": ["20:00", "05:00"], "mediodia": ["12:00", "14:00"]},
     },
     "calidad": {
         "cobertura_min_hora": 0.9,

@@ -21,7 +21,7 @@ import pandas as pd
 
 from oe3 import features
 from oe3.config import RAIZ, cargar_config, ruta_datos
-from oe3.features import NOMBRES_DIA_SEMANA
+from oe3.features import LABORABLE, NO_LABORABLE, NOMBRES_DIA_SEMANA, TIPOS_DIA
 
 
 def evaluar_suficiencia(df: pd.DataFrame, cfg: dict, clima_significativo=None) -> dict:
@@ -44,8 +44,7 @@ def evaluar_suficiencia(df: pd.DataFrame, cfg: dict, clima_significativo=None) -
         tipo_dia=("tipo_dia", "first"), util=("usar_entrenamiento", "sum"),
         **({"dia_semana": ("dia_semana", "first")} if "dia_semana" in periodo else {}))
     dias_ok = util_dia[util_dia["util"] >= hmin]
-    dias_por_tipo = dias_ok.groupby("tipo_dia").size().reindex(["laborable", "finde"],
-                                                               fill_value=0)
+    dias_por_tipo = dias_ok.groupby("tipo_dia").size().reindex(list(TIPOS_DIA), fill_value=0)
     # días utilizables por día de la semana (festivo = domingo): datos de cada efecto de M1
     dias_por_dia_semana = (dias_ok.groupby("dia_semana").size().reindex(range(7), fill_value=0)
                            if "dia_semana" in dias_ok else None)
@@ -56,7 +55,7 @@ def evaluar_suficiencia(df: pd.DataFrame, cfg: dict, clima_significativo=None) -
 
     # franjas de calendario
     hxt = u.groupby(["hora", "tipo_dia"]).size().reindex(
-        pd.MultiIndex.from_product([range(24), ["laborable", "finde"]]), fill_value=0)
+        pd.MultiIndex.from_product([range(24), list(TIPOS_DIA)]), fill_value=0)
     # Hora de la semana con el festivo como domingo, igual que dia_semana, M1 y M2 (sesión 13):
     # un lunes festivo aporta a las horas del domingo, no a las del lunes.
     semana = (u["dia_semana"].to_numpy() if "dia_semana" in u
@@ -142,8 +141,8 @@ def informe_suficiencia(r: dict) -> str:
         "| criterio | valor |",
         "|---|---|",
         (f"| días utilizables (≥ {r['horas_min_dia']} horas utilizables) | {r['dias_utilizables']} "
-        f"de {r['dias_periodo']}: laborable {r['dias_por_tipo'].get('laborable', 0)}, finde "
-        f"{r['dias_por_tipo'].get('finde', 0)} |"),
+        f"de {r['dias_periodo']}: laborable {r['dias_por_tipo'].get(LABORABLE, 0)}, no laborable "
+        f"(sábado, domingo y festivo) {r['dias_por_tipo'].get(NO_LABORABLE, 0)} |"),
         *(["| días utilizables por día de la semana (festivo = domingo) | "
            + ", ".join(f"{NOMBRES_DIA_SEMANA[d]} {n}" for d, n in r["dias_por_dia_semana"].items())
            + " |"] if r.get("dias_por_dia_semana") else []),

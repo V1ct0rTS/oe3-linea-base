@@ -209,6 +209,8 @@ def test_informe_se_genera_en_carpeta_temporal(tmp_path):
     html = salida.read_text(encoding="utf-8")
     assert html.count("data:image/png;base64,") == 5
     for titulo in ["Datos y calidad", "Modelos y matriz comparativa", "Modelo seleccionado",
-                   "Línea base y CUSUM", "EnPI diario", "Limitaciones", "provisionales"]:
+                   "Línea base y CUSUM", "EnPI diario", "Limitaciones"]:
         assert titulo in html
+    # sesión 17 (análisis v1.1): el informe ya no declara el análisis como provisional
+    assert "Resultados provisionales" not in html
     assert "src=\"figuras/" not in html  # nada enlazado por ruta: todo incrustado

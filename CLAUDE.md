@@ -29,7 +29,7 @@ energética exhaustiva del sitio.
 
 - Datos guardados en UTC; conversión a `America/Bogota` en un solo lugar (`features.py`).
 - Día operativo de 06:00 a 06:00: la madrugada pertenece al día en que empezó la noche.
-- Tipo de día: laborable (lunes a viernes) o finde (sábado, domingo y festivos de Colombia).
+- Tipo de día: laborable (lunes a viernes) o no laborable (`no_laborable`: sábado, domingo y festivos de Colombia).
 - `data/raw` no se modifica nunca. Los problemas se marcan en el dataset depurado, no se borran;
   las exclusiones son reglas en `eventos.csv` o `config.yaml`.
 - Ningún parámetro que dependa de los datos va fijo en el código: va en `config.yaml`.

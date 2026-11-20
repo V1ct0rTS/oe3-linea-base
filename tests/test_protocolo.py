@@ -60,7 +60,7 @@ def test_horario_justificado_por_la_sede_con_su_limitacion():
     # sesión 15: la sede confirmó el horario declarado; encendido y apagado manuales
     filas = {f["clave"]: f for f in protocolo.tabla_parametros(cargar_config())}
     for clave in ("horario.laborable.noche", "horario.laborable.mediodia",
-                  "horario.finde.noche", "horario.finde.mediodia"):
+                  "horario.no_laborable.noche", "horario.no_laborable.mediodia"):
         assert filas[clave]["estado"] == protocolo.JUSTIFICADO, clave
         assert "declarado por la sede" in filas[clave]["justificacion"], clave
     md = protocolo.generar(cargar_config())
