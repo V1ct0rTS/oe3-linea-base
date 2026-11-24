@@ -47,12 +47,21 @@ hora (`tipo_dia.fecha_que_define` = `dia_operativo`):
 Así, las 02:00 del sábado son `laborable` (viernes) y las 04:00 del miércoles 9 dic de 2026 son
 `no_laborable`, porque pertenecen al martes 8 dic, festivo.
 
-**Festivos.** La lista está en `tipo_dia.festivos`: los festivos de Colombia que usa el
-análisis (biblioteca `holidays`, solo para los años presentes en los datos). **Cubre hasta el
-31 dic de 2026** (último festivo: 25 dic de 2026); el último día operativo que se puede clasificar
-con ella es el 31 dic de 2026, que llega hasta el 1 ene de 2027 a las 05:59.
-**[POR ACORDAR]** quién publica la lista de 2027 en adelante y cómo llega al servidor; sin ella,
-el 1 ene de 2027 y los demás festivos se clasificarían como laborables.
+**Festivos.** El servicio usa **la lista de `tipo_dia.festivos` de `modelo_v1.json` y ninguna
+otra fuente** (ni una biblioteca de festivos ni un servicio externo): así el servidor clasifica
+exactamente igual que el análisis. La lista son los festivos de Colombia de la biblioteca
+`holidays` (versión fijada en `uv.lock` del análisis) desde el primer año de los datos hasta
+`festivos.anio_hasta` de `config.yaml`. **Cubre hasta el 31 dic de 2027**
+(`tipo_dia.festivos_cubren_hasta`): 19 festivos de 2026 y 19 de 2027. El último día operativo que
+se puede clasificar con ella es el 31 dic de 2027, que llega hasta el 1 ene de 2028 a las 05:59.
+
+**La lista se amplía cada año antes del 1 de enero**: el análisis sube `festivos.anio_hasta`,
+regenera `modelo_vN.json` (el modelo no cambia) y lo entrega. Un día operativo de un año que la
+lista no cubre no se puede clasificar: el servicio no debe suponer que es laborable.
+
+Ejemplo del cambio de año: la hora que empieza el 1 ene de 2027 a las 05:00 pertenece al día
+operativo jueves 31 dic de 2026 y es `laborable`; la de las 06:00 ya es del 1 ene de 2027, festivo,
+y es `no_laborable`.
 
 ---
 
@@ -349,7 +358,9 @@ análisis, solo con `modelo_v1.json`, y reproduce el archivo desde las lecturas 
 
 ## 11. Puntos por acordar
 
-1. **Festivos desde 2027** (sección 1): la lista cubre hasta el 31 dic de 2026.
+1. **Festivos de 2028 en adelante** (sección 1): la lista cubre hasta el 31 dic de 2027 y se
+   amplía cada año antes del 1 de enero; falta acordar quién la regenera y cómo se avisa al
+   servidor.
 2. **Lecturas con la misma marca de tiempo** (2.1): cuál se conserva.
 3. **Cierre de la hora y lecturas atrasadas** (2.3): cuándo se publica una hora y si se recalcula.
 4. **Intervalo de muestreo faltante** (2.5): fijar el valor de respaldo en lugar de la mediana.

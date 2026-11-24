@@ -59,7 +59,8 @@ def evaluar_suficiencia(df: pd.DataFrame, cfg: dict, clima_significativo=None) -
     # Hora de la semana con el festivo como domingo, igual que dia_semana, M1 y M2 (sesión 13):
     # un lunes festivo aporta a las horas del domingo, no a las del lunes.
     semana = (u["dia_semana"].to_numpy() if "dia_semana" in u
-              else features.dia_semana(u["dia_operativo"]).to_numpy())
+              else features.dia_semana(u["dia_operativo"],
+                                       features.anio_hasta_festivos(cfg)).to_numpy())
     hora_semana = semana * 24 + u["hora"].to_numpy()
     hsem = pd.Series(hora_semana).value_counts().reindex(range(168), fill_value=0)
     if (hsem >= obs_min).all():

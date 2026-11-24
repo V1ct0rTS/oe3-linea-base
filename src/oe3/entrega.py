@@ -29,6 +29,9 @@ ORIGEN = {  # de dónde sale la entrega (ver git log; la v1 se creó a las 14:18
     "commit": "d5195b5",
     "commit_entrenamiento": "cc73c7e",
     "commit_registro": "9fe6d06",
+    # código con el que se regeneró este JSON (festivos.anio_hasta); se actualiza en cada
+    # regeneración, en el commit que guarda el JSON nuevo
+    "commit_regeneracion": "PENDIENTE",
 }
 COLUMNAS_CASOS = [
     "caso", "nivel", "ts_utc_inicio", "ts_local_inicio", "dia_operativo", "tipo_dia",
@@ -43,10 +46,11 @@ COLUMNAS_CASOS = [
 # ------------------------------------------------------------------------------ modelo JSON
 
 
-def festivos_del_analisis(dias) -> list[dict]:
-    """Festivos de Colombia que usa features.es_festivo para los años de ``dias``: la
-    biblioteca holidays con los años presentes en los datos."""
-    anios = sorted({pd.Timestamp(d).year for d in dias})
+def festivos_del_analisis(dias, anio_hasta: int | None = None) -> list[dict]:
+    """Festivos de Colombia que usa features.es_festivo: la biblioteca holidays (versión de
+    uv.lock) del primer año de ``dias`` a ``anio_hasta`` (festivos.anio_hasta); sin
+    ``anio_hasta``, los años presentes en ``dias``."""
+    anios = features.anios_festivos([pd.Timestamp(d).date() for d in dias], anio_hasta)
     return [{"fecha": f.isoformat(), "nombre": n}
             for f, n in sorted(holidays.Colombia(years=anios).items())]
 
@@ -61,8 +65,9 @@ def modelo_json(cfg: dict, art: dict, fila: pd.Series, dias_datos, origen=None) 
     sc = art["sigma_cusum"]
     par = triggers.parametros_cusum(sc, cfg)
     d, q, s = cfg["disparadores"], cfg["calidad"], cfg["sitio"]
-    festivos = festivos_del_analisis(dias_datos)
-    anio_max = max(pd.Timestamp(f["fecha"]).year for f in festivos)
+    anio_hasta = features.anio_hasta_festivos(cfg)
+    festivos = festivos_del_analisis(dias_datos, anio_hasta)
+    anios = sorted({pd.Timestamp(f["fecha"]).year for f in festivos})
     return {
         "formato": "oe3-modelo-linea-base", "version_formato": 1,
         "version": art["id"], "estado": fila["estado"], "tipo": art["modelo_nombre"],
@@ -105,9 +110,12 @@ def modelo_json(cfg: dict, art: dict, fila: pd.Series, dias_datos, origen=None) 
                                  "operativo anterior (fecha local de ts_local − 6 h) y toman su "
                                  "tipo: las 02:00 del sábado son del viernes (laborable).",
             "festivos": festivos,
-            "festivos_cubren_hasta": f"{anio_max}-12-31",
-            "fuente_festivos": f"biblioteca holidays {holidays.__version__}, Colombia, años "
-                               "presentes en los datos",
+            "festivos_cubren_hasta": f"{anios[-1]}-12-31",
+            "fuente_festivos": f"biblioteca holidays {holidays.__version__} (fijada en "
+                               f"uv.lock), Colombia, de {anios[0]} a {anios[-1]} "
+                               "(festivos.anio_hasta de config.yaml)",
+            "uso": "El servicio usa esta lista y ninguna otra fuente. La lista se amplía cada "
+                   "año antes del 1 de enero.",
         },
         "energia_esperada_kwh": {
             "indice": "hora_local de inicio, 0 a 23",

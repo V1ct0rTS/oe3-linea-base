@@ -27,10 +27,31 @@ def dia_operativo(ts_local: pd.Series, inicio: str) -> pd.Series:
     return (ts_local - pd.Timedelta(minutes=_minutos(inicio))).dt.date
 
 
-def es_festivo(dias: pd.Series) -> pd.Series:
-    """True si la fecha es festivo de Colombia."""
+def anio_hasta_festivos(cfg: dict | None) -> int | None:
+    """festivos.anio_hasta de config.yaml, o None si la clave no está."""
+    return ((cfg or {}).get("festivos") or {}).get("anio_hasta")
+
+
+def anios_festivos(dias, anio_hasta: int | None = None) -> list[int]:
+    """Años de la lista de festivos: del primer año de ``dias`` a ``anio_hasta``
+    (festivos.anio_hasta). Sin ``anio_hasta``, los años presentes en ``dias``. Si algún día es de
+    un año posterior a ``anio_hasta``, se detiene: la lista no lo cubre y ese día se clasificaría
+    mal."""
     anios = sorted({d.year for d in dias})
-    festivos = holidays.Colombia(years=anios)
+    if not anios:
+        return []
+    if anio_hasta is None:
+        return anios
+    if anios[-1] > anio_hasta:
+        raise ValueError(f"festivos.anio_hasta = {anio_hasta} no cubre el año {anios[-1]} de los "
+                         "datos: amplíe la lista de festivos en config.yaml.")
+    return list(range(anios[0], int(anio_hasta) + 1))
+
+
+def es_festivo(dias: pd.Series, anio_hasta: int | None = None) -> pd.Series:
+    """True si la fecha es festivo de Colombia (biblioteca holidays, versión fijada en uv.lock,
+    con los años de anios_festivos)."""
+    festivos = holidays.Colombia(years=anios_festivos(dias, anio_hasta))
     return dias.map(lambda d: d in festivos).astype(bool)
 
 
@@ -44,17 +65,18 @@ NOMBRES_DIA_SEMANA = ["lunes", "martes", "miércoles", "jueves", "viernes", "sá
                       "domingo o festivo"]
 
 
-def dia_semana(dias: pd.Series) -> pd.Series:
+def dia_semana(dias: pd.Series, anio_hasta: int | None = None) -> pd.Series:
     """Día de la semana del día operativo: 0 = lunes … 6 = domingo; un festivo de Colombia
     cuenta como domingo (6), igual que en tipo_dia. Así 5 y 6 son siempre "no_laborable" y 0–4
     "laborable"."""
     semana = dias.map(lambda d: d.weekday()).astype(int)
-    return semana.where(~es_festivo(dias), DOMINGO).astype(int)
+    return semana.where(~es_festivo(dias, anio_hasta), DOMINGO).astype(int)
 
 
-def tipo_dia(dias: pd.Series) -> pd.Series:
+def tipo_dia(dias: pd.Series, anio_hasta: int | None = None) -> pd.Series:
     """"laborable" (lunes a viernes) o "no_laborable" (sábado, domingo o festivo de Colombia)."""
-    no_laborable = dias.map(lambda d: d.weekday() >= 5).astype(bool) | es_festivo(dias)
+    no_laborable = (dias.map(lambda d: d.weekday() >= 5).astype(bool)
+                    | es_festivo(dias, anio_hasta))
     return pd.Series(np.where(no_laborable, NO_LABORABLE, LABORABLE), index=dias.index)
 
 
@@ -90,9 +112,10 @@ def agregar_calendario(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     ts_local = pd.Series(df.index.tz_convert(cfg["sitio"]["zona_horaria"]), index=df.index)
     out["ts_local"] = ts_local
     out["dia_operativo"] = dia_operativo(ts_local, cfg["sitio"]["inicio_dia_operativo"])
-    out["festivo"] = es_festivo(out["dia_operativo"])
-    out["tipo_dia"] = tipo_dia(out["dia_operativo"])
-    out["dia_semana"] = dia_semana(out["dia_operativo"])
+    anio_hasta = anio_hasta_festivos(cfg)
+    out["festivo"] = es_festivo(out["dia_operativo"], anio_hasta)
+    out["tipo_dia"] = tipo_dia(out["dia_operativo"], anio_hasta)
+    out["dia_semana"] = dia_semana(out["dia_operativo"], anio_hasta)
     out["hora"] = ts_local.dt.hour
     out["ventana_aires"] = [
         en_ventana(t, tipo, cfg["horario"]) for t, tipo in zip(ts_local, out["tipo_dia"])

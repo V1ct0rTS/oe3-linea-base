@@ -1,6 +1,6 @@
 # Protocolo del análisis (T43)
 
-Generado por `uv run python -m oe3.protocolo` a partir de `config.yaml` (2026-11-20). No editar a mano: los valores se actualizan solos.
+Generado por `uv run python -m oe3.protocolo` a partir de `config.yaml` (2026-11-24). No editar a mano: los valores se actualizan solos.
 
 ## 1. Objetivo y frontera
 
@@ -168,6 +168,7 @@ Estado: **justificado** (hay una justificación escrita, citada), **tentativo** 
 | `exploratorio.r2_max_identificable` | 0.8 | convención del protocolo | Decisión de diseño: si la hora explica más del 80 % de la temperatura, sus efectos no se separan con los datos disponibles. |
 | `potencia.potencia_estadistica` | 0.8 | justificado | Potencia convencional de 0,80 (Cohen, 1988). |
 | `potencia.fecha_corte` | 2026-11-19 | justificado | Último día operativo del análisis final del OE3 (20 nov 2026; docs/ensayo_21nov.md): los días disponibles son los reales, no una proyección. |
+| `festivos.anio_hasta` | 2027 | convención del protocolo | Último año de la lista de festivos de Colombia (holidays, versión de uv.lock) que usan el tipo de día y la entrega al servidor; se amplía cada año antes del 1 de enero (entrega/modelo-v1/especificacion_v1.md). |
 | `clima.fuente` | open-meteo | justificado | Descargas de Open-Meteo registradas en data/raw/MANIFEST.csv (T07). |
 | `clima.zona_horaria_descarga` | GMT | justificado | Mismo formato que la descarga manual; los datos se guardan en UTC (docs/procedimiento_depuracion.md, regla 14). |
 | `clima.inicio` | 2026-11-06 | justificado | Primer día con datos del medidor, 6 nov (reports/calidad_dataset.md). |

@@ -247,7 +247,7 @@ def test_valores_del_modelo(modelo):
 def test_festivos_y_cobertura(modelo):
     festivos = [f["fecha"] for f in modelo["tipo_dia"]["festivos"]]
     assert "2026-11-16" in festivos and "2026-12-08" in festivos and "2026-12-25" in festivos
-    assert modelo["tipo_dia"]["festivos_cubren_hasta"] == "2026-12-31"
+    assert modelo["tipo_dia"]["festivos_cubren_hasta"] == "2027-12-31"  # festivos.anio_hasta
     assert max(festivos) <= modelo["tipo_dia"]["festivos_cubren_hasta"]
 
 
