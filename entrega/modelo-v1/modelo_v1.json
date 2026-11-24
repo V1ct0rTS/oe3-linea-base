@@ -1,0 +1,283 @@
+{
+  "formato": "oe3-modelo-linea-base",
+  "version_formato": 1,
+  "version": "v1",
+  "estado": "vigente",
+  "tipo": "M0",
+  "formula": "promedio de energia_kwh por (hora local, tipo_dia)",
+  "p": 48,
+  "entrenamiento": {
+    "inicio_dia_operativo": "2026-11-07",
+    "fin_dia_operativo": "2026-11-17",
+    "horas_utilizables": 251,
+    "sha256_dataset": "447115a0d881c24c77df746d652ba9cfe89ea49347283bc7fa9f77edce6a70e8"
+  },
+  "origen": {
+    "etiqueta": "analisis-v1.2",
+    "commit": "d5195b5",
+    "commit_entrenamiento": "cc73c7e",
+    "commit_registro": "9fe6d06",
+    "registro": "reports/versiones_lb.csv",
+    "fecha_creacion": "2026-11-20T14:18:42",
+    "matriz_seleccion": "reports/matriz_modelos.csv"
+  },
+  "medidor": {
+    "meter_id": 1,
+    "nombre": "ARMSTRONG-001",
+    "frontera": "tablero completo del sitio: suma de los conductores A y C (la fase B está deshabilitada)",
+    "conductores": [
+      "a",
+      "c"
+    ],
+    "contador_wh": [
+      "phase_a_total_active_energy_wh",
+      "phase_c_total_active_energy_wh"
+    ],
+    "potencia_w": [
+      "phase_a_active_power_w",
+      "phase_c_active_power_w"
+    ],
+    "corriente_a": [
+      "phase_a_current_a",
+      "phase_c_current_a"
+    ],
+    "intervalo_muestreo": "extra_values.sampling_interval_ms",
+    "nota": "Los factores de corriente (A 1,02 y C 1,022) ya vienen aplicados por el firmware: no se vuelven a aplicar."
+  },
+  "tiempo": {
+    "zona_horaria": "America/Bogota",
+    "inicio_dia_operativo": "06:00",
+    "convencion_hora": "inicio",
+    "detalle": "Cada valor horario corresponde al intervalo [h, h+1) y se identifica por su hora de inicio; hora_local = hora de inicio en la zona horaria (0 a 23)."
+  },
+  "tipo_dia": {
+    "valores": [
+      "laborable",
+      "no_laborable"
+    ],
+    "regla": "no_laborable si el día operativo es sábado, domingo o festivo de Colombia; laborable en otro caso.",
+    "fecha_que_define": "dia_operativo",
+    "detalle_madrugada": "Las horas de 00:00 a 05:59 hora local pertenecen al día operativo anterior (fecha local de ts_local − 6 h) y toman su tipo: las 02:00 del sábado son del viernes (laborable).",
+    "festivos": [
+      {
+        "fecha": "2026-01-01",
+        "nombre": "Año Nuevo"
+      },
+      {
+        "fecha": "2026-01-12",
+        "nombre": "Día de los Reyes Magos (observado)"
+      },
+      {
+        "fecha": "2026-03-23",
+        "nombre": "Día de San José (observado)"
+      },
+      {
+        "fecha": "2026-04-02",
+        "nombre": "Jueves Santo"
+      },
+      {
+        "fecha": "2026-04-03",
+        "nombre": "Viernes Santo"
+      },
+      {
+        "fecha": "2026-05-01",
+        "nombre": "Día del Trabajo"
+      },
+      {
+        "fecha": "2026-05-18",
+        "nombre": "Ascensión del señor (observado)"
+      },
+      {
+        "fecha": "2026-06-08",
+        "nombre": "Corpus Christi (observado)"
+      },
+      {
+        "fecha": "2026-06-15",
+        "nombre": "Sagrado Corazón (observado)"
+      },
+      {
+        "fecha": "2026-06-29",
+        "nombre": "San Pedro y San Pablo"
+      },
+      {
+        "fecha": "2026-07-13",
+        "nombre": "Día de Nuestra Señora del Rosario de Chiquinquirá (observado)"
+      },
+      {
+        "fecha": "2026-07-20",
+        "nombre": "Día de la Independencia"
+      },
+      {
+        "fecha": "2026-08-07",
+        "nombre": "Batalla de Boyacá"
+      },
+      {
+        "fecha": "2026-08-17",
+        "nombre": "La Asunción (observado)"
+      },
+      {
+        "fecha": "2026-10-12",
+        "nombre": "Día de la Raza"
+      },
+      {
+        "fecha": "2026-11-02",
+        "nombre": "Día de Todos los Santos (observado)"
+      },
+      {
+        "fecha": "2026-11-16",
+        "nombre": "Independencia de Cartagena (observado)"
+      },
+      {
+        "fecha": "2026-12-08",
+        "nombre": "La Inmaculada Concepción"
+      },
+      {
+        "fecha": "2026-12-25",
+        "nombre": "Navidad"
+      }
+    ],
+    "festivos_cubren_hasta": "2026-12-31",
+    "fuente_festivos": "biblioteca holidays 0.108, Colombia, años presentes en los datos"
+  },
+  "energia_esperada_kwh": {
+    "indice": "hora_local de inicio, 0 a 23",
+    "laborable": [
+      13.146200000000013,
+      12.616483333333356,
+      12.03711666666664,
+      8.294733333333317,
+      5.636500000000019,
+      4.425999999999976,
+      4.400340000000014,
+      6.736916666666686,
+      9.73625,
+      9.31786666666664,
+      10.534700000000013,
+      13.16461666666668,
+      18.063149999999982,
+      18.902350000000006,
+      9.636725000000006,
+      9.048659999999987,
+      7.624139999999992,
+      6.806366666666679,
+      5.565916666666685,
+      7.009333333333314,
+      14.171716666666676,
+      14.73981666666667,
+      14.108239999999967,
+      13.403880000000004
+    ],
+    "no_laborable": [
+      12.760119999999995,
+      11.9227,
+      11.798779999999994,
+      7.55666000000001,
+      6.447359999999986,
+      4.010520000000007,
+      3.6275199999999956,
+      3.281220000000001,
+      3.890600000000011,
+      4.8826199999999895,
+      5.3751999999999995,
+      6.768125000000015,
+      11.490299999999989,
+      12.451260000000008,
+      7.007459999999997,
+      5.006549999999988,
+      4.928480000000005,
+      4.458719999999995,
+      5.1473400000000025,
+      8.637080000000005,
+      14.548859999999996,
+      14.415680000000004,
+      13.738800000000001,
+      13.2019
+    ]
+  },
+  "calidad": {
+    "cobertura_min_hora": 0.9,
+    "distancia_max_frontera_min": 5,
+    "potencia_max_kw": 35,
+    "margen_salto_wh": 20,
+    "factor_cobertura_intervalo": 1.5,
+    "corriente_max_sensor_a": 100,
+    "frac_max_sobre_rango": 1.0,
+    "acciones_de_evento_que_marcan": [
+      "marcar",
+      "excluir"
+    ]
+  },
+  "banda_horaria": {
+    "sigma_horaria_kwh": 1.542135320086622,
+    "umbral_sigma": 3,
+    "uso": "informativo (fuera_banda); no es un disparador"
+  },
+  "cusum": {
+    "sigma_diaria_kwh": 10.065480678682066,
+    "sigma_registro_kwh": 10.0655,
+    "sigma_origen": "pliegues de validación (fuera de muestra)",
+    "n_desviaciones": 6,
+    "desviaciones_usadas_kwh": [
+      16.753233333333327,
+      3.2762583333333994,
+      5.047200000000014,
+      7.629266666666648,
+      -3.1376083333333287,
+      -12.948919999999973
+    ],
+    "k_sigma": 0.5,
+    "h_sigma": 5,
+    "k_kwh": 5.032740339341033,
+    "h_kwh": 50.32740339341033,
+    "horas_min_dia": 20
+  },
+  "metricas_fuera_de_muestra": {
+    "cv_rmse_pct": 21.2676,
+    "nmbe_pct": 1.2286,
+    "origen": "validación por origen móvil (6 pliegues)"
+  },
+  "metricas_dentro_de_muestra": {
+    "cv_rmse_pct": 18.2931,
+    "nmbe_pct": -0.0,
+    "r2": 0.8734
+  },
+  "disparadores": {
+    "ventana_dias": 7,
+    "cv_rmse_max_pct": 30,
+    "nmbe_max_pct": 10,
+    "revision_programada_dias": 14,
+    "fuera_rango": "desactivado (modelos.usar_clima = false)",
+    "acciones": {
+      "sesgo_cusum": "investigar causa",
+      "perdida_ajuste": "revisar datos",
+      "fuera_rango": "actualización",
+      "factor_estatico": "actualización",
+      "cambio_operativo": "ajuste",
+      "revision_programada": "actualización"
+    },
+    "eventos_explicativos": [
+      "factor_estatico",
+      "cambio_operativo",
+      "explicacion"
+    ],
+    "eventos_con_alerta": [
+      "factor_estatico",
+      "cambio_operativo"
+    ]
+  },
+  "periodos": {
+    "entrenamiento": [
+      "2026-11-07",
+      "2026-11-17"
+    ],
+    "reporte_desde": "2026-11-18",
+    "fin_datos_ensayo": "2026-11-19"
+  },
+  "valores_redondeados": {
+    "sigma_diaria_kwh": 10.07,
+    "k_kwh": 5.03,
+    "h_kwh": 50.33,
+    "cv_rmse_pct": 21.27,
+    "nmbe_pct": 1.23
+  }
+}
