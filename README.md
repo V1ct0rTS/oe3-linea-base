@@ -66,6 +66,7 @@ tests/               pruebas (pytest)
 | `enpi.py` | T36 — indicadores |
 | `triggers.py` | T37 — disparadores de revisión |
 | `registry.py` | T38 — versiones de la línea base |
+| `entrega.py` | entrega del modelo al servidor: `entrega/modelo-v1/` (JSON, especificación y casos de prueba) |
 
 Las funciones aún no implementadas lanzan `NotImplementedError` con la tarea pendiente.
 

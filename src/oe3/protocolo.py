@@ -255,6 +255,10 @@ JUSTIFICACIONES = {
                                     "se guardan en UTC (docs/procedimiento_depuracion.md, regla 14).")),
     "clima.inicio": (JUSTIFICADO, ("Primer día con datos del medidor, 6 nov "
                      "(reports/calidad_dataset.md).")),
+    "festivos.anio_hasta": (CONVENCION, ("Último año de la lista de festivos de Colombia "
+                            "(holidays, versión de uv.lock) que usan el tipo de día y la entrega "
+                            "al servidor; se amplía cada año antes del 1 de enero "
+                            "(entrega/modelo-v1/especificacion_v1.md).")),
     "clima.variables": (JUSTIFICADO, ("Las cuatro variables de la descarga manual; solo temp_c y "
                         "punto_rocio_c son candidatas (reports/variables.md).")),
 }

@@ -96,6 +96,10 @@ potencia:                           # T41: días necesarios para que el efecto d
   potencia_estadistica: 0.8         # probabilidad de detectar el efecto si existe (1 − beta)
   fecha_corte: 2026-11-19           # fecha hasta la que se cuentan los días disponibles
 
+festivos:                           # festivos de Colombia (holidays, versión de uv.lock)
+  anio_hasta: 2027                  # del primer año de los datos hasta este; se amplía cada año
+                                    # antes del 1 de enero (entrega/modelo-v1/modelo_v1.json)
+
 clima:
   fuente: open-meteo
   zona_horaria_descarga: GMT
