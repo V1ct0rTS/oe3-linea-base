@@ -17,6 +17,7 @@
     "commit": "d5195b5",
     "commit_entrenamiento": "cc73c7e",
     "commit_registro": "9fe6d06",
+    "commit_regeneracion": "188b6ce",
     "registro": "reports/versiones_lb.csv",
     "fecha_creacion": "2026-11-20T14:18:42",
     "matriz_seleccion": "reports/matriz_modelos.csv"
@@ -134,10 +135,87 @@
       {
         "fecha": "2026-12-25",
         "nombre": "Navidad"
+      },
+      {
+        "fecha": "2027-01-01",
+        "nombre": "Año Nuevo"
+      },
+      {
+        "fecha": "2027-01-11",
+        "nombre": "Día de los Reyes Magos (observado)"
+      },
+      {
+        "fecha": "2027-03-22",
+        "nombre": "Día de San José (observado)"
+      },
+      {
+        "fecha": "2027-03-25",
+        "nombre": "Jueves Santo"
+      },
+      {
+        "fecha": "2027-03-26",
+        "nombre": "Viernes Santo"
+      },
+      {
+        "fecha": "2027-05-01",
+        "nombre": "Día del Trabajo"
+      },
+      {
+        "fecha": "2027-05-10",
+        "nombre": "Ascensión del señor (observado)"
+      },
+      {
+        "fecha": "2027-05-31",
+        "nombre": "Corpus Christi (observado)"
+      },
+      {
+        "fecha": "2027-06-07",
+        "nombre": "Sagrado Corazón (observado)"
+      },
+      {
+        "fecha": "2027-07-05",
+        "nombre": "San Pedro y San Pablo (observado)"
+      },
+      {
+        "fecha": "2027-07-12",
+        "nombre": "Día de Nuestra Señora del Rosario de Chiquinquirá (observado)"
+      },
+      {
+        "fecha": "2027-07-20",
+        "nombre": "Día de la Independencia"
+      },
+      {
+        "fecha": "2027-08-07",
+        "nombre": "Batalla de Boyacá"
+      },
+      {
+        "fecha": "2027-08-16",
+        "nombre": "La Asunción (observado)"
+      },
+      {
+        "fecha": "2027-10-18",
+        "nombre": "Día de la Raza (observado)"
+      },
+      {
+        "fecha": "2027-11-01",
+        "nombre": "Día de Todos los Santos"
+      },
+      {
+        "fecha": "2027-11-15",
+        "nombre": "Independencia de Cartagena (observado)"
+      },
+      {
+        "fecha": "2027-12-08",
+        "nombre": "La Inmaculada Concepción"
+      },
+      {
+        "fecha": "2027-12-25",
+        "nombre": "Navidad"
       }
     ],
-    "festivos_cubren_hasta": "2026-12-31",
-    "fuente_festivos": "biblioteca holidays 0.108, Colombia, años presentes en los datos"
+    "festivos_cubren_hasta": "2027-12-31",
+    "fuente_festivos": "biblioteca holidays 0.108 (fijada en uv.lock), Colombia, de 2026 a 2027 (festivos.anio_hasta de config.yaml)",
+    "uso": "El servicio usa esta lista y ninguna otra fuente. La lista se amplía cada año antes del 1 de enero."
   },
   "energia_esperada_kwh": {
     "indice": "hora_local de inicio, 0 a 23",

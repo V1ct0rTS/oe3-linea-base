@@ -31,7 +31,7 @@ ORIGEN = {  # de dónde sale la entrega (ver git log; la v1 se creó a las 14:18
     "commit_registro": "9fe6d06",
     # código con el que se regeneró este JSON (festivos.anio_hasta); se actualiza en cada
     # regeneración, en el commit que guarda el JSON nuevo
-    "commit_regeneracion": "PENDIENTE",
+    "commit_regeneracion": "188b6ce",
 }
 COLUMNAS_CASOS = [
     "caso", "nivel", "ts_utc_inicio", "ts_local_inicio", "dia_operativo", "tipo_dia",
